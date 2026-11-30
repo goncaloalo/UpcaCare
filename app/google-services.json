@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "715164623741",
+    "project_id": "upcacare",
+    "storage_bucket": "upcacare.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:715164623741:android:02c6c8d8da654f184fa214",
+        "android_client_info": {
+          "package_name": "pt.upcacare.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "715164623741-g2ta41vc7v7ucfb2hb083pc9nc4v39ti.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBhc844BWbLI1w6RjB7reAdif56Zv-Wf2o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "715164623741-g2ta41vc7v7ucfb2hb083pc9nc4v39ti.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
