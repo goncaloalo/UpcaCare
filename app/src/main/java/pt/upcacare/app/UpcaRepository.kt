@@ -20,33 +20,69 @@ class UpcaRepository {
         dataNascimento: Date, numeroUtente: String,
         onResult: (Boolean, String?) -> Unit
     ) {
-        auth.createUserWithEmailAndPassword(email, password)
-            .addOnSuccessListener {
-                val uid = auth.currentUser!!.uid
-                val perfil = mapOf(
-                    "nome" to nome, "email" to email, "telefone" to telefone,
-                    "dataNascimento" to Timestamp(dataNascimento),
-                    "numeroUtente" to numeroUtente, "estado" to "ativo",
-                    "criadoEm" to FieldValue.serverTimestamp()
-                )
-                user().set(perfil)
-                    .addOnSuccessListener {
-                        user().collection("preferenciasNotificacao").document("config")
-                            .set(mapOf("notificacoesAtivas" to true,
-                                "alertasPendentes" to true, "canal" to "push"))
-                        registarAuditoria("criar conta", "users", uid)
-                        onResult(true, null)
+        // Validação: o Firebase lança exceção síncrona (crash) com campos vazios
+        val emailLimpo = email.trim()
+        if (emailLimpo.isBlank()) {
+            onResult(false, "Indique um email")
+            return
+        }
+        if (password.length < 6) {
+            onResult(false, "A password deve ter pelo menos 6 caracteres")
+            return
+        }
+
+        try {
+            auth.createUserWithEmailAndPassword(emailLimpo, password)
+                .addOnSuccessListener { result ->
+                    val uid = result.user?.uid
+                    if (uid == null) {
+                        onResult(false, "Utilizador inválido")
+                        return@addOnSuccessListener
                     }
-                    .addOnFailureListener { onResult(false, it.message) }
-            }
-            .addOnFailureListener { onResult(false, it.message) }
+                    val userRef = db.collection("users").document(uid)
+                    val perfil = mapOf(
+                        "nome" to nome, "email" to emailLimpo, "telefone" to telefone,
+                        "dataNascimento" to Timestamp(dataNascimento),
+                        "numeroUtente" to numeroUtente, "estado" to "ativo",
+                        "criadoEm" to FieldValue.serverTimestamp()
+                    )
+                    userRef.set(perfil)
+                        .addOnSuccessListener {
+                            userRef.collection("preferenciasNotificacao").document("config")
+                                .set(mapOf(
+                                    "notificacoesAtivas" to true,
+                                    "alertasPendentes" to true, "canal" to "push"))
+                            registarAuditoria("criar conta", "users", uid)
+                            onResult(true, null)
+                        }
+                        .addOnFailureListener {
+                            Log.e("Upca", "Erro ao gravar perfil", it)
+                            onResult(false, it.message)
+                        }
+                }
+                .addOnFailureListener {
+                    Log.e("Upca", "Erro ao criar conta", it)
+                    onResult(false, it.message)
+                }
+        } catch (e: Exception) {
+            Log.e("Upca", "Erro inesperado no registo", e)
+            onResult(false, e.message ?: "Erro inesperado")
+        }
     }
 
     // UC02 – Iniciar sessão
     fun login(email: String, password: String, onResult: (Boolean, String?) -> Unit) {
-        auth.signInWithEmailAndPassword(email, password)
-            .addOnSuccessListener { onResult(true, null) }
-            .addOnFailureListener { onResult(false, it.message) }
+        if (email.isBlank() || password.isBlank()) {
+            onResult(false, "Preencha o email e a password")
+            return
+        }
+        try {
+            auth.signInWithEmailAndPassword(email.trim(), password)
+                .addOnSuccessListener { onResult(true, null) }
+                .addOnFailureListener { onResult(false, it.message) }
+        } catch (e: Exception) {
+            onResult(false, e.message ?: "Erro inesperado")
+        }
     }
 
     // UC03 – Terminar sessão
@@ -82,16 +118,19 @@ class UpcaRepository {
     }
 
     // UC17 / UC26 – Tomas pendentes
+    // A ordenação é feita na app para não precisar de índice composto no Firestore.
     fun tomasPendentes(
         onResult: (List<Map<String, Any?>>) -> Unit,
         onError: ((String) -> Unit)? = null
     ) {
         user().collection("tomas")
             .whereEqualTo("estado", "pendente")
-            .orderBy("dataHoraPrevista")
             .get()
             .addOnSuccessListener { snap ->
-                onResult(snap.documents.map { (it.data ?: emptyMap()) + ("id" to it.id) })
+                val lista = snap.documents
+                    .map { (it.data ?: emptyMap()) + ("id" to it.id) }
+                    .sortedBy { (it["dataHoraPrevista"] as? Timestamp)?.seconds ?: Long.MAX_VALUE }
+                onResult(lista)
             }
             .addOnFailureListener {
                 Log.e("Upca", "Erro ao ler tomas", it)
@@ -110,7 +149,8 @@ class UpcaRepository {
     }
 
     private fun registarAuditoria(acao: String, entidade: String, idEntidade: String) {
-        user().collection("auditoria").add(mapOf(
+        val uid = auth.currentUser?.uid ?: return
+        db.collection("users").document(uid).collection("auditoria").add(mapOf(
             "dataHora" to FieldValue.serverTimestamp(),
             "acao" to acao, "entidade" to entidade, "idEntidade" to idEntidade))
     }
