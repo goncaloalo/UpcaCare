@@ -23,8 +23,11 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import dagger.hilt.android.AndroidEntryPoint
 import pt.upcacare.app.ui.components.MyTopBar
+import pt.upcacare.app.ui.exames.ExamesView
 import pt.upcacare.app.ui.home.HomeView
 import pt.upcacare.app.ui.login.LoginView
+import pt.upcacare.app.ui.medicamentos.MedicamentosView
+import pt.upcacare.app.ui.profile.ProfileView
 import pt.upcacare.app.ui.register.RegisterView
 import pt.upcacare.app.ui.theme.UpcaCareTheme
 
@@ -79,7 +82,29 @@ class MainActivity : ComponentActivity() {
                                         }
                                 )
                             }
-                            HomeView()
+                            HomeView(
+                                onExames = { navController.navigate(Screen.Exames.route) },
+                                onMedicamentos = { navController.navigate(Screen.Medicamentos.route) },
+                                onPerfil = { navController.navigate(Screen.Profile.route) }
+                            )
+                        }
+                        composable(route = Screen.Exames.route) {
+                            isBaseScreen = false
+                            title = "Exames"
+                            topBarActions = {}
+                            ExamesView()
+                        }
+                        composable(route = Screen.Medicamentos.route) {
+                            isBaseScreen = false
+                            title = "Medicamentos"
+                            topBarActions = {}
+                            MedicamentosView()
+                        }
+                        composable(route = Screen.Profile.route) {
+                            isBaseScreen = false
+                            title = "O meu perfil"
+                            topBarActions = {}
+                            ProfileView()
                         }
                         composable(route = Screen.Login.route) {
                             isBaseScreen = true
@@ -108,4 +133,7 @@ sealed class Screen(val route: String) {
     object Home : Screen("home")
     object Login : Screen("login")
     object Register : Screen("register")
+    object Exames : Screen("exames")
+    object Medicamentos : Screen("medicamentos")
+    object Profile : Screen("profile")
 }
