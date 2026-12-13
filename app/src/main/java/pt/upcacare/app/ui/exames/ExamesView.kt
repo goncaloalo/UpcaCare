@@ -1,39 +1,311 @@
 package pt.upcacare.app.ui.exames
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import pt.upcacare.app.ui.theme.UpcaCareTheme
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.navigation.NavController
+import androidx.navigation.compose.rememberNavController
+import pt.upcacare.app.models.Exame
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
-// Ecrã vazio: a funcionalidade de exames será implementada mais tarde.
 @Composable
-fun ExamesView(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            "Exames",
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(8.dp)
+fun ExamesView(
+    modifier: Modifier = Modifier,
+    navController: NavController = rememberNavController()
+) {
+
+    val viewModel: ExamesViewModel = hiltViewModel()
+    val uiState by viewModel.uiState.collectAsState()
+    var showForm by remember { mutableStateOf(false) }
+    val formato = remember { SimpleDateFormat("dd/MM/yyyy 'às' HH:mm", Locale.getDefault()) }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (uiState.exames.isEmpty()) {
+            Text(
+                when {
+                    uiState.isLoading -> "A carregar exames…"
+                    uiState.erroLista != null -> "Erro: ${uiState.erroLista}"
+                    else -> "Ainda não há exames registados.\nCarregue no + para adicionar."
+                },
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(16.dp)
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(uiState.exames, key = { it.id ?: it.hashCode() }) { exame ->
+                    ExameCard(
+                        exame = exame,
+                        formato = formato,
+                        onRemover = { viewModel.removerExame(exame.id) }
+                    )
+                }
+            }
+        }
+
+        FloatingActionButton(
+            onClick = { showForm = true },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp)
+        ) {
+            Icon(Icons.Default.Add, contentDescription = "Adicionar exame")
+        }
+    }
+
+    if (showForm) {
+        ExameFormDialog(
+            uiState = uiState,
+            viewModel = viewModel,
+            onClose = { showForm = false }
         )
-        Text("Ainda não existem exames.", modifier = Modifier.padding(8.dp))
     }
 }
 
-@Preview(showBackground = true)
 @Composable
-fun ExamesViewPreview() {
-    UpcaCareTheme {
-        ExamesView()
+private fun ExameCard(
+    exame: Exame,
+    formato: SimpleDateFormat,
+    onRemover: () -> Unit
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    exame.nome ?: "Exame",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onRemover) {
+                    Text("Remover")
+                }
+            }
+            Text(exame.dataHora?.toDate()?.let { formato.format(it) } ?: "-")
+            if (!exame.local.isNullOrBlank()) {
+                Text("Local: ${exame.local}")
+            }
+            if (!exame.preparacao.isNullOrBlank()) {
+                Text("Preparação", style = MaterialTheme.typography.labelLarge)
+                Text(exame.preparacao.orEmpty())
+            }
+            if (exame.lembrete) {
+                Text(
+                    "Lembrete ativo",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ExameFormDialog(
+    uiState: ExamesViewState,
+    viewModel: ExamesViewModel,
+    onClose: () -> Unit
+) {
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+    // O calendário devolve a data em UTC, por isso formatamos também em UTC
+    val formatoData = remember {
+        SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            viewModel.limparFormulario()
+            onClose()
+        },
+        title = { Text("Novo exame") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextField(
+                    value = uiState.nome,
+                    label = { Text("Nome do exame") },
+                    onValueChange = { viewModel.updateNome(it) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(
+                    onClick = { showDatePicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        uiState.dataMillis?.let { formatoData.format(it) }
+                            ?: "Escolher data"
+                    )
+                }
+                OutlinedButton(
+                    onClick = { showTimePicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val hora = uiState.hora
+                    val minuto = uiState.minuto
+                    Text(
+                        if (hora != null && minuto != null)
+                            String.format(Locale.getDefault(), "%02d:%02d", hora, minuto)
+                        else "Escolher hora"
+                    )
+                }
+                TextField(
+                    value = uiState.local,
+                    label = { Text("Local (opcional)") },
+                    onValueChange = { viewModel.updateLocal(it) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TextField(
+                    value = uiState.preparacao,
+                    label = { Text("Preparação (ex.: jejum de 8 horas)") },
+                    onValueChange = { viewModel.updatePreparacao(it) },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Ativar lembrete")
+                    Switch(
+                        checked = uiState.lembrete,
+                        onCheckedChange = { viewModel.updateLembrete(it) }
+                    )
+                }
+                uiState.error?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !uiState.isSaving,
+                onClick = { viewModel.adicionarExame { onClose() } }
+            ) {
+                Text(if (uiState.isSaving) "A guardar…" else "Guardar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                viewModel.limparFormulario()
+                onClose()
+            }) {
+                Text("Cancelar")
+            }
+        }
+    )
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = uiState.dataMillis,
+            selectableDates = object : SelectableDates {
+                // Só permite datas de hoje em diante
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                    utcTimeMillis >= System.currentTimeMillis() - 86_400_000L
+            }
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.updateData(datePickerState.selectedDateMillis)
+                    showDatePicker = false
+                }) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancelar")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showTimePicker) {
+        val timePickerState = rememberTimePickerState(
+            initialHour = uiState.hora ?: 9,
+            initialMinute = uiState.minuto ?: 0,
+            is24Hour = true
+        )
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.updateHora(timePickerState.hour, timePickerState.minute)
+                    showTimePicker = false
+                }) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePicker = false }) {
+                    Text("Cancelar")
+                }
+            },
+            text = { TimePicker(state = timePickerState) }
+        )
     }
 }
