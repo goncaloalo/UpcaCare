@@ -3,6 +3,7 @@ package pt.upcacare.app.repositories
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.channels.awaitClose
@@ -142,6 +143,7 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
             } else {
                 val toma = transacao.get(tomaRef)
                 check(toma.getString("medicamentoId") == medicamento.id && toma.getString("estado") == "pendente")
+                transacao.update(medRef, "revisaoTomas", FieldValue.increment(1L))
                 if (realizada) {
                     transacao.update(tomaRef, "dataHoraRealizada", instante, "estado", "realizada")
                 } else {
@@ -205,7 +207,7 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
         val medRef = user.collection("medicamentos").document(medicamentoId)
 
         do {
-            val cursor = medRef.get(Source.SERVER).await().getTimestamp("tomasGeradasAte")
+            val antes = medRef.get(Source.SERVER).await()
             val pendentes = user.collection("tomas")
                 .whereEqualTo("medicamentoId", medicamentoId)
                 .whereEqualTo("estado", "pendente")
@@ -214,16 +216,17 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
 
             val removido = db.runTransaction { transacao ->
                 val atual = transacao.get(medRef)
-                // Se outro dispositivo criou tomas entretanto, repetir a consulta.
-                if (atual.getTimestamp("tomasGeradasAte") != cursor) return@runTransaction false
-                val porCancelar = pendentes.documents.take(TOMAS_POR_LOTE).map {
-                    transacao.get(it.reference)
-                }.filter { it.getString("estado") == "pendente" }
-                porCancelar.forEach {
+                // Repetir a consulta se outro dispositivo gerou ou confirmou tomas.
+                if (atual.getTimestamp("tomasGeradasAte") != antes.getTimestamp("tomasGeradasAte") ||
+                    atual.getLong("revisaoTomas") != antes.getLong("revisaoTomas")
+                ) return@runTransaction false
+
+                pendentes.documents.take(TOMAS_POR_LOTE).forEach {
                     transacao.update(it.reference, "estado", "nao_realizada")
                 }
 
                 val ultimoLote = pendentes.size() <= TOMAS_POR_LOTE
+                transacao.update(medRef, "revisaoTomas", FieldValue.increment(1L))
                 if (ultimoLote) transacao.update(medRef, "estado", "removido")
                 ultimoLote
             }.await()
