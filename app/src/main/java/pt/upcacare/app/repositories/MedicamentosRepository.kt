@@ -177,7 +177,7 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
                     val fuso = atual.getString("fusoHorario")?.let(TimeZone::getTimeZone) ?: TimeZone.getDefault()
                     val cursor = atual.getTimestamp("tomasGeradasAte")?.toDate()?.time
                     val datas = gerarDatasDasTomas(
-                        horarios, inicio, fim, cursor?.plus(1) ?: agora, agora, fuso
+                        horarios, inicio, fim, agora, cursor?.plus(1) ?: agora, fuso
                     )
                     if (datas.isEmpty()) return@runTransaction false
 
@@ -259,8 +259,8 @@ internal fun gerarDatasDasTomas(
     horarios: List<String>,
     dataInicio: Date,
     dataFim: Date?,
-    desdeMillis: Long = System.currentTimeMillis(),
-    agoraMillis: Long = desdeMillis,
+    agoraMillis: Long = System.currentTimeMillis(),
+    desdeMillis: Long = agoraMillis,
     fuso: TimeZone = TimeZone.getDefault()
 ): List<Date> {
     val horasMinutos = horarios.mapNotNull { horario ->

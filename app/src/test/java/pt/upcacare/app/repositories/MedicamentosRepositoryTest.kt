@@ -66,9 +66,9 @@ class MedicamentosRepositoryTest {
         val horarios = listOf("08:00", "20:00")
         val primeiras = gerarDatasDasTomas(horarios, inicio, null, inicio.time)
         val amanha = dataLocal(2026, Calendar.DECEMBER, 10)
-        val renovadas = gerarDatasDasTomas(horarios, inicio, null, primeiras.last().time + 1, amanha.time)
+        val renovadas = gerarDatasDasTomas(horarios, inicio, null, amanha.time, primeiras.last().time + 1)
         val reabertura = dataLocal(2026, Calendar.DECEMBER, 30)
-        val retomadas = gerarDatasDasTomas(horarios, inicio, null, renovadas.last().time + 1, reabertura.time)
+        val retomadas = gerarDatasDasTomas(horarios, inicio, null, reabertura.time, renovadas.last().time + 1)
 
         assertEquals(28, primeiras.size)
         assertEquals(listOf(dataLocal(2026, Calendar.DECEMBER, 23, 8), dataLocal(2026, Calendar.DECEMBER, 23, 20)), renovadas)
