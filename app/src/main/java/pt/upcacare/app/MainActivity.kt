@@ -10,31 +10,43 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import dagger.hilt.android.AndroidEntryPoint
+import pt.upcacare.app.repositories.AtualizarTomasWorker
 import pt.upcacare.app.ui.components.MyTopBar
 import pt.upcacare.app.ui.exames.ExamesView
 import pt.upcacare.app.ui.home.HomeView
 import pt.upcacare.app.ui.login.LoginView
+import pt.upcacare.app.ui.medicamentos.AdicionarMedicamentoView
+import pt.upcacare.app.ui.medicamentos.InfomedView
 import pt.upcacare.app.ui.medicamentos.MedicamentosView
 import pt.upcacare.app.ui.profile.ProfileView
 import pt.upcacare.app.ui.register.RegisterView
 import pt.upcacare.app.ui.theme.UpcaCareTheme
 
 const val TAG = "UpcaCare"
+private const val RESULTADO_INFOMED = "resultadoInfomed"
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        AtualizarTomasWorker.agendar(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -84,7 +96,10 @@ class MainActivity : ComponentActivity() {
                             }
                             HomeView(
                                 onExames = { navController.navigate(Screen.Exames.route) },
-                                onMedicamentos = { navController.navigate(Screen.Medicamentos.route) },
+                                onMedicamentos = {
+                                    AtualizarTomasWorker.agendar(this@MainActivity)
+                                    navController.navigate(Screen.Medicamentos.route)
+                                },
                                 onPerfil = { navController.navigate(Screen.Profile.route) }
                             )
                         }
@@ -98,7 +113,46 @@ class MainActivity : ComponentActivity() {
                             isBaseScreen = false
                             title = "Medicamentos"
                             topBarActions = {}
-                            MedicamentosView()
+                            MedicamentosView(onAdicionar = { navController.navigate(Screen.AdicionarMedicamento.route) })
+                        }
+                        composable(route = Screen.AdicionarMedicamento.route) { entrada ->
+                            isBaseScreen = false
+                            title = "Adicionar medicamento"
+                            topBarActions = {}
+                            val resultado by remember(entrada) {
+                                entrada.savedStateHandle.getStateFlow<ArrayList<String>?>(RESULTADO_INFOMED, null)
+                            }.collectAsState()
+                            AdicionarMedicamentoView(
+                                resultadoInfomed = resultado,
+                                onResultadoUsado = { entrada.savedStateHandle[RESULTADO_INFOMED] = null },
+                                onConsultarInfomed = { registo ->
+                                    navController.navigate(if (registo == null) "infomed" else "infomed?registo=$registo")
+                                },
+                                onGuardado = {
+                                    AtualizarTomasWorker.agendar(this@MainActivity)
+                                    navController.popBackStack()
+                                }
+                            )
+                        }
+                        composable(
+                            route = Screen.Infomed.route,
+                            arguments = listOf(navArgument("registo") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            })
+                        ) { entrada ->
+                            isBaseScreen = false
+                            title = "Consultar INFOMED"
+                            topBarActions = {}
+                            InfomedView(
+                                registo = entrada.arguments?.getString("registo"),
+                                onUsarMedicamento = { nome, dosagem, principioAtivo ->
+                                    navController.previousBackStackEntry?.savedStateHandle
+                                        ?.set(RESULTADO_INFOMED, arrayListOf(nome, dosagem, principioAtivo))
+                                    navController.popBackStack()
+                                }
+                            )
                         }
                         composable(route = Screen.Profile.route) {
                             isBaseScreen = false
@@ -135,5 +189,7 @@ sealed class Screen(val route: String) {
     object Register : Screen("register")
     object Exames : Screen("exames")
     object Medicamentos : Screen("medicamentos")
+    object AdicionarMedicamento : Screen("adicionar-medicamento")
+    object Infomed : Screen("infomed?registo={registo}")
     object Profile : Screen("profile")
 }

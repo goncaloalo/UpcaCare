@@ -1,0 +1,311 @@
+package pt.upcacare.app.repositories
+
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.tasks.await
+import java.util.Calendar
+import java.util.Date
+import java.util.TimeZone
+import javax.inject.Inject
+
+data class Medicamento(
+    val id: String,
+    val nome: String,
+    val dosagem: String,
+    val ativo: Boolean,
+    val principioAtivo: String = "",
+    val frequencia: String = "",
+    val horarios: List<String> = emptyList(),
+    val dataInicio: Long? = null,
+    val dataFim: Long? = null
+)
+
+data class Toma(
+    val id: String,
+    val medicamentoId: String,
+    val prevista: Long?,
+    val realizada: Long?,
+    val estado: String
+)
+
+data class RegistoMedicamentos(
+    val medicamentos: List<Medicamento> = emptyList(),
+    val tomas: List<Toma> = emptyList(),
+    val erro: String? = null
+)
+
+class MedicamentosRepository @Inject constructor(private val db: FirebaseFirestore) {
+    private fun utente(uid: String) = db.collection("users").document(uid)
+
+    fun observar(uid: String) = combine(
+        observarColecao(utente(uid).collection("medicamentos")) { documento ->
+            val dados = documento.data.orEmpty()
+            val estado = dados["estado"] as? String
+            if (estado == "removido" || estado == "inativo") return@observarColecao null
+            val nome = dados["nome"] as? String ?: return@observarColecao null
+            val horarios = (dados["horarios"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+            Medicamento(
+                id = documento.id,
+                nome = nome,
+                dosagem = dados["dosagem"] as? String ?: "",
+                ativo = estado != "concluido",
+                principioAtivo = dados["principioAtivo"] as? String ?: "",
+                frequencia = dados["frequencia"] as? String ?: "",
+                horarios = horarios,
+                dataInicio = (dados["dataInicio"] as? Timestamp)?.toDate()?.time,
+                dataFim = (dados["dataFim"] as? Timestamp)?.toDate()?.time
+            )
+        },
+        observarColecao(utente(uid).collection("tomas")) { documento ->
+            val dados = documento.data.orEmpty()
+            val medicamentoId = dados["medicamentoId"] as? String ?: return@observarColecao null
+            val estado = dados["estado"] as? String ?: return@observarColecao null
+            Toma(
+                documento.id,
+                medicamentoId,
+                (dados["dataHoraPrevista"] as? Timestamp)?.toDate()?.time,
+                (dados["dataHoraRealizada"] as? Timestamp)?.toDate()?.time,
+                estado
+            )
+        }
+    ) { medicamentos, tomas ->
+        RegistoMedicamentos(
+            medicamentos.sortedBy { it.nome.lowercase() },
+            tomas.sortedByDescending { it.realizada ?: it.prevista }
+        )
+    }
+
+    suspend fun adicionar(
+        uid: String,
+        nome: String,
+        principioAtivo: String,
+        dosagem: String,
+        frequencia: String,
+        horarios: List<String>,
+        dataInicio: Date,
+        dataFim: Date?
+    ) {
+        val user = utente(uid)
+        val medRef = user.collection("medicamentos").document()
+        val fuso = TimeZone.getDefault()
+        val datas = gerarDatasDasTomas(horarios, dataInicio, dataFim, fuso = fuso)
+        val batch = db.batch()
+        batch.set(medRef, mapOf(
+            "nome" to nome,
+            "principioAtivo" to principioAtivo,
+            "dosagem" to dosagem,
+            "frequencia" to frequencia,
+            "horarios" to horarios,
+            "dataInicio" to Timestamp(dataInicio),
+            "dataFim" to dataFim?.let(::Timestamp),
+            "tomasGeradasAte" to datas.lastOrNull()?.let(::Timestamp),
+            "fusoHorario" to fuso.id,
+            "estado" to "ativo"
+        ))
+        for (data in datas) {
+            batch.set(user.collection("tomas").document(), tomaPendente(medRef.id, nome, data))
+        }
+        batch.commit().await()
+    }
+
+    suspend fun registarToma(
+        uid: String,
+        medicamento: Medicamento,
+        tomaPendenteId: String?,
+        dataHoraRealizada: Date = Date(),
+        realizada: Boolean = true
+    ) {
+        val user = utente(uid)
+        val medRef = user.collection("medicamentos").document(medicamento.id)
+        val tomaRef = user.collection("tomas").let {
+            if (tomaPendenteId == null) it.document() else it.document(tomaPendenteId)
+        }
+        val instante = Timestamp(dataHoraRealizada)
+        db.runTransaction { transacao ->
+            val med = transacao.get(medRef)
+            val estado = med.getString("estado")
+            check(med.exists() && estado !in listOf("removido", "inativo", "concluido"))
+            if (tomaPendenteId == null) {
+                transacao.set(tomaRef, mapOf(
+                    "medicamentoId" to medicamento.id,
+                    "medicamentoNome" to med.getString("nome"),
+                    "dataHoraPrevista" to null,
+                    "dataHoraRealizada" to instante,
+                    "estado" to "realizada"
+                ))
+            } else {
+                val toma = transacao.get(tomaRef)
+                check(toma.getString("medicamentoId") == medicamento.id && toma.getString("estado") == "pendente")
+                if (realizada) {
+                    transacao.update(tomaRef, "dataHoraRealizada", instante, "estado", "realizada")
+                } else {
+                    transacao.update(tomaRef, "dataHoraRealizada", null, "estado", "nao_realizada")
+                }
+            }
+        }.await()
+    }
+
+    suspend fun atualizarAgenda(uid: String) {
+        val user = utente(uid)
+        val medicamentos = user.collection("medicamentos").whereEqualTo("estado", "ativo")
+            .get(Source.SERVER).await()
+        for (medicamento in medicamentos.documents) {
+            val agora = System.currentTimeMillis()
+            val datasExistentes = if (medicamento.getTimestamp("tomasGeradasAte") == null) {
+                user.collection("tomas").whereEqualTo("medicamentoId", medicamento.id)
+                    .get(Source.SERVER).await().documents.mapNotNull {
+                        it.getTimestamp("dataHoraPrevista")?.toDate()?.time
+                    }.toSet()
+            } else {
+                emptySet()
+            }
+
+            do {
+                val continuar = db.runTransaction { transacao ->
+                    val atual = transacao.get(medicamento.reference)
+                    if (atual.getString("estado") != "ativo") return@runTransaction false
+                    val nome = atual.getString("nome") ?: return@runTransaction false
+                    val inicio = atual.getTimestamp("dataInicio")?.toDate() ?: return@runTransaction false
+                    val fim = atual.getTimestamp("dataFim")?.toDate()
+                    val horarios = (atual.get("horarios") as? List<*>)?.filterIsInstance<String>().orEmpty()
+                    val fuso = atual.getString("fusoHorario")?.let(TimeZone::getTimeZone) ?: TimeZone.getDefault()
+                    val cursor = atual.getTimestamp("tomasGeradasAte")?.toDate()?.time
+                    val datas = gerarDatasDasTomas(
+                        horarios, inicio, fim, cursor?.plus(1) ?: agora, agora, fuso
+                    )
+                    if (datas.isEmpty()) return@runTransaction false
+
+                    for (data in datas) {
+                        if (data.time !in datasExistentes) {
+                            transacao.set(
+                                user.collection("tomas").document(),
+                                tomaPendente(medicamento.id, nome, data)
+                            )
+                        }
+                    }
+                    transacao.update(
+                        medicamento.reference,
+                        "tomasGeradasAte", Timestamp(datas.last()),
+                        "fusoHorario", fuso.id
+                    )
+                    datas.size == TOMAS_POR_LOTE
+                }.await()
+            } while (continuar)
+        }
+    }
+
+    suspend fun excluir(uid: String, medicamentoId: String) {
+        val user = utente(uid)
+        val medRef = user.collection("medicamentos").document(medicamentoId)
+
+        do {
+            val cursor = medRef.get(Source.SERVER).await().getTimestamp("tomasGeradasAte")
+            val pendentes = user.collection("tomas")
+                .whereEqualTo("medicamentoId", medicamentoId)
+                .whereEqualTo("estado", "pendente")
+                .limit((TOMAS_POR_LOTE + 1).toLong())
+                .get(Source.SERVER).await()
+
+            val removido = db.runTransaction { transacao ->
+                val atual = transacao.get(medRef)
+                // Se outro dispositivo criou tomas entretanto, repetir a consulta.
+                if (atual.getTimestamp("tomasGeradasAte") != cursor) return@runTransaction false
+                val porCancelar = pendentes.documents.take(TOMAS_POR_LOTE).map {
+                    transacao.get(it.reference)
+                }.filter { it.getString("estado") == "pendente" }
+                porCancelar.forEach {
+                    transacao.update(it.reference, "estado", "nao_realizada")
+                }
+
+                val ultimoLote = pendentes.size() <= TOMAS_POR_LOTE
+                if (ultimoLote) transacao.update(medRef, "estado", "removido")
+                ultimoLote
+            }.await()
+        } while (!removido)
+    }
+
+    private fun tomaPendente(medicamentoId: String, nome: String, data: Date) = mapOf(
+        "medicamentoId" to medicamentoId,
+        "medicamentoNome" to nome,
+        "dataHoraPrevista" to Timestamp(data),
+        "dataHoraRealizada" to null,
+        "estado" to "pendente"
+    )
+
+    private fun <T : Any> observarColecao(
+        colecao: CollectionReference,
+        converter: (DocumentSnapshot) -> T?
+    ) = callbackFlow {
+        val listener = colecao.addSnapshotListener { snapshot, erro ->
+            if (erro != null) {
+                close(erro)
+            } else {
+                trySend(snapshot?.documents.orEmpty().mapNotNull(converter))
+            }
+        }
+        awaitClose { listener.remove() }
+    }
+}
+
+private const val TOMAS_POR_LOTE = 400
+
+internal fun gerarDatasDasTomas(
+    horarios: List<String>,
+    dataInicio: Date,
+    dataFim: Date?,
+    desdeMillis: Long = System.currentTimeMillis(),
+    agoraMillis: Long = desdeMillis,
+    fuso: TimeZone = TimeZone.getDefault()
+): List<Date> {
+    val horasMinutos = horarios.mapNotNull { horario ->
+        val partes = horario.trim().split(":")
+        if (partes.size != 2) return@mapNotNull null
+        val hora = partes[0].toIntOrNull() ?: return@mapNotNull null
+        val minuto = partes[1].toIntOrNull() ?: return@mapNotNull null
+        if (hora !in 0..23 || minuto !in 0..59) return@mapNotNull null
+        hora to minuto
+    }.distinct()
+
+    if (horasMinutos.isEmpty()) return emptyList()
+
+    val desde = maxOf(desdeMillis, dataInicio.time)
+    val dia = Calendar.getInstance(fuso).apply {
+        timeInMillis = desde
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val fim = Calendar.getInstance(fuso).apply {
+        timeInMillis = dataFim?.time ?: maxOf(agoraMillis, dataInicio.time)
+        if (dataFim == null) add(Calendar.DAY_OF_MONTH, 13)
+        set(Calendar.HOUR_OF_DAY, 23)
+        set(Calendar.MINUTE, 59)
+        set(Calendar.SECOND, 59)
+        set(Calendar.MILLISECOND, 999)
+    }.timeInMillis
+
+    val tomas = mutableListOf<Date>()
+    while (dia.timeInMillis <= fim) {
+        val instantes = horasMinutos.map { (hora, minuto) ->
+            (dia.clone() as Calendar).apply {
+                set(Calendar.HOUR_OF_DAY, hora)
+                set(Calendar.MINUTE, minuto)
+            }.timeInMillis
+        }.distinct().sorted()
+        for (instante in instantes) {
+            if (instante in desde..fim) {
+                tomas.add(Date(instante))
+                if (tomas.size == TOMAS_POR_LOTE) return tomas
+            }
+        }
+        dia.add(Calendar.DAY_OF_MONTH, 1)
+    }
+    return tomas
+}
