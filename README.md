@@ -2,30 +2,18 @@
 
 Aplicação Android para gestão de medicação, lembretes e acompanhamento de doenças crónicas por utentes e cuidadores.
 
-## Tecnologias
+## Executar a base Android
 
-Kotlin, Jetpack Compose (Material 3), MVVM com Hilt, Navigation Compose, Firebase Authentication, Cloud Firestore, WorkManager e ML Kit Code Scanner. As sugestões de medicamentos vêm do INFOMED.
-
-## Funcionalidades implementadas
-
-- Registo de conta, login, logout e edição do perfil (com auditoria de criar conta, login, logout e editar perfil).
-- Medicamentos: registo com sugestões do INFOMED e leitura do código da embalagem, verificação de duplicados (RN07), edição, exclusão, agenda de tomas e registo de tomas.
-- Exames: registo, edição e remoção, com vários avisos à escolha (5, 10, 15 e 30 minutos, 1, 2 e 3 horas, 1 e 2 dias e 1 semana antes).
-- Página inicial com o resumo do dia (tomas, próximos exames e alertas) e barra de navegação inferior (Início, Medicamentos, Calendário, Exames e Perfil).
-- Calendário mensal com as tomas e os exames, com filtro: todos, só medicamentos ou só exames.
-- Notificações Android: hora da toma, alerta de toma pendente (30 minutos depois) e avisos de exame nas antecedências escolhidas. Cada aviso de exame é agendado com o WorkManager, e uma verificação periódica de 15 em 15 minutos serve de reforço.
-- Alertas e lembretes: histórico de notificações e preferências (notificações ativas e alertas de toma pendente).
-
-## Executar
-
-Abrir a raiz deste repositório no Android Studio, com a plataforma Android SDK 37 instalada. Usar o JDK integrado do Android Studio, sincronizar o Gradle e executar o módulo `app` num dispositivo ou emulador com Android 7.0 (API 24) ou superior. No Android 13 ou superior a aplicação pede permissão para mostrar notificações.
+Abrir a raiz deste repositório no Android Studio, com a plataforma Android SDK 37 instalada. Usar o JDK integrado do Android Studio, sincronizar o Gradle e executar o módulo `app` num dispositivo ou emulador com Android 7.0 (API 24) ou superior.
 
 Para compilar no terminal, configurar o Android SDK e executar `gradlew.bat :app:assembleDebug` em Windows ou `./gradlew :app:assembleDebug` em macOS/Linux.
 
-## Firebase
+## Primeira demonstração
 
-A configuração está em `app/google-services.json`. As regras de segurança recomendadas para o Cloud Firestore estão em `firestore.rules` (cada utilizador só acede aos seus dados); devem ser publicadas na consola do Firebase, em Firestore Database > Regras.
+A aplicação apresenta uma toma fictícia. Confirmar a toma, fechar a aplicação e voltar a abri-la para verificar a persistência local em Room. O botão **Reiniciar demonstração** repõe o estado inicial. A demonstração funciona sem conta e sem internet.
 
-## Por implementar
+## Próxima etapa
 
-Acompanhamento de doenças crónicas e valores de saúde, simplificação das instruções de exames com IA (a chave do fornecedor ficará apenas no servidor), testes de interface.
+Implementar autenticação com Supabase e autorização em PostgreSQL para os perfis de utente, cuidador e profissional. A associação a cada utente e as permissões profissionais devem ser validadas pelo servidor. A equipa precisa de confirmar com o docente os atos permitidos a cada perfil.
+
+O agendamento de notificações, a sincronização entre dispositivos e a simplificação de instruções de exames com Gemini pertencem às etapas seguintes. A chave do fornecedor de IA ficará exclusivamente no servidor.
