@@ -11,5 +11,6 @@ class UpcaCareApp : Application() {
         super.onCreate()
         NotificacoesHelper.criarCanal(this)
         AlarmesTomas.iniciar(this)
+        pt.upcacare.app.widget.WidgetTomas.iniciar(this)
     }
 }

@@ -32,7 +32,8 @@ data class Toma(
     val medicamentoId: String,
     val prevista: Long?,
     val realizada: Long?,
-    val estado: String
+    val estado: String,
+    val medicamentoNome: String? = null
 )
 
 data class RegistoMedicamentos(
@@ -72,7 +73,8 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
                 medicamentoId,
                 (dados["dataHoraPrevista"] as? Timestamp)?.toDate()?.time,
                 (dados["dataHoraRealizada"] as? Timestamp)?.toDate()?.time,
-                estado
+                estado,
+                dados["medicamentoNome"] as? String
             )
         }
     ) { medicamentos, tomas ->
@@ -115,41 +117,61 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
         batch.commit().await()
     }
 
-    suspend fun registarToma(
+    internal suspend fun sincronizarToma(
         uid: String,
-        medicamento: Medicamento,
-        tomaPendenteId: String?,
-        dataHoraRealizada: Date = Date(),
-        realizada: Boolean = true
-    ) {
+        tomaId: String,
+        medicamentoId: String?,
+        independente: Boolean,
+        instanteMillis: Long,
+        estado: EstadoRegistoToma
+    ): Boolean {
         val user = utente(uid)
-        val medRef = user.collection("medicamentos").document(medicamento.id)
-        val tomaRef = user.collection("tomas").let {
-            if (tomaPendenteId == null) it.document() else it.document(tomaPendenteId)
-        }
-        val instante = Timestamp(dataHoraRealizada)
-        db.runTransaction { transacao ->
+        val tomaRef = user.collection("tomas").document(tomaId)
+        val instante = Timestamp(Date(instanteMillis))
+        return db.runTransaction { transacao ->
+            val toma = transacao.get(tomaRef)
+            val medicamentoDaToma = toma.getString("medicamentoId")
+            val id = (if (independente) medicamentoId else medicamentoDaToma)
+                ?: return@runTransaction false
+            if (medicamentoId != null && id != medicamentoId) return@runTransaction false
+            if (independente && toma.exists() && medicamentoDaToma != id) return@runTransaction false
+            when (decidirRegistoToma(toma.getString("estado"), estado, independente)) {
+                DecisaoRegistoToma.JA_REGISTADA -> return@runTransaction true
+                DecisaoRegistoToma.RECUSAR -> return@runTransaction false
+                DecisaoRegistoToma.GRAVAR -> Unit
+            }
+            if (independente && toma.exists()) return@runTransaction false
+
+            val medRef = user.collection("medicamentos").document(id)
             val med = transacao.get(medRef)
-            val estado = med.getString("estado")
-            check(med.exists() && estado !in listOf("removido", "inativo", "concluido"))
-            if (tomaPendenteId == null) {
+            if (!med.exists() || med.getString("estado") in listOf("removido", "inativo", "concluido")) {
+                return@runTransaction false
+            }
+
+            val realizadaEm = instante.takeIf { estado == EstadoRegistoToma.REALIZADA }
+            if (independente) {
                 transacao.set(tomaRef, mapOf(
-                    "medicamentoId" to medicamento.id,
+                    "medicamentoId" to id,
                     "medicamentoNome" to med.getString("nome"),
                     "dataHoraPrevista" to null,
-                    "dataHoraRealizada" to instante,
-                    "estado" to "realizada"
+                    "dataHoraRealizada" to realizadaEm,
+                    "estado" to estado.valor
                 ))
             } else {
-                val toma = transacao.get(tomaRef)
-                check(toma.getString("medicamentoId") == medicamento.id && toma.getString("estado") == "pendente")
+                transacao.update(tomaRef, mapOf(
+                    "dataHoraRealizada" to realizadaEm,
+                    "estado" to estado.valor,
+                    "adiadaAte" to FieldValue.delete()
+                ))
                 transacao.update(medRef, "revisaoTomas", FieldValue.increment(1L))
-                if (realizada) {
-                    transacao.update(tomaRef, "dataHoraRealizada", instante, "estado", "realizada")
-                } else {
-                    transacao.update(tomaRef, "dataHoraRealizada", null, "estado", "nao_realizada")
-                }
             }
+            transacao.set(user.collection("auditoria").document("registo-toma-$tomaId"), mapOf(
+                "dataHora" to FieldValue.serverTimestamp(),
+                "acao" to if (estado == EstadoRegistoToma.REALIZADA) "toma confirmada" else "toma não realizada",
+                "entidade" to "tomas",
+                "idEntidade" to tomaId
+            ))
+            true
         }.await()
     }
 
@@ -290,7 +312,7 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
                 ) return@runTransaction false
 
                 pendentes.documents.take(TOMAS_POR_LOTE).forEach {
-                    transacao.update(it.reference, "estado", "nao_realizada")
+                    transacao.update(it.reference, "estado", "cancelada")
                 }
 
                 val ultimoLote = pendentes.size() <= TOMAS_POR_LOTE

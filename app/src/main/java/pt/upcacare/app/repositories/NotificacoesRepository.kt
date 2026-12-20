@@ -131,6 +131,7 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
         for (toma in pendentes.documents) {
             val prevista = toma.getTimestamp("dataHoraPrevista")?.toDate()?.time ?: continue
             if (prevista > agora || agora - prevista > JANELA_TOMAS_MS) continue
+            if (RegistoTomaPendente.aguardaSincronizacao(context, uid, toma.id)) continue
             val nome = toma.getString("medicamentoNome") ?: "medicamento"
             val hora = formatoHora.format(Date(prevista))
             val avisos = user.collection("notificacoes")
@@ -204,7 +205,8 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
         toma: DadosToma? = null
     ) {
         if (toma != null) {
-            NotificacoesHelper.mostrarToma(context, toma.id, toma.nome, toma.hora, titulo, mensagem)
+            val uid = notificacoes.parent?.id ?: return
+            NotificacoesHelper.mostrarToma(context, uid, toma.id, toma.nome, toma.hora, titulo, mensagem)
         } else {
             NotificacoesHelper.mostrar(context, idNotificacao, titulo, mensagem)
         }

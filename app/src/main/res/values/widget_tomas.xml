@@ -1,0 +1,17 @@
+<resources>
+    <string name="widget_tomas_titulo">Próximas tomas</string>
+    <string name="widget_tomas_descricao">Horários das próximas tomas</string>
+    <string name="widget_tomas_a_carregar">A carregar as tomas…</string>
+    <string name="widget_tomas_sessao">Inicie sessão na UpcaCare.</string>
+    <string name="widget_tomas_vazio">Sem tomas pendentes.</string>
+    <string name="widget_tomas_indisponivel">Horários indisponíveis.</string>
+    <string name="widget_tomas_data_hora">%1$s · %2$s</string>
+
+    <style name="WidgetTomasTexto">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:textColor">#132D34</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+</resources>

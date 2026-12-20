@@ -16,6 +16,7 @@ import pt.upcacare.app.MainActivity
 object NotificacoesHelper {
     private const val CANAL_ID = "upcacare-lembretes"
     private const val CANAL_TOMAS_ID = "upcacare-tomas"
+    const val EXTRA_UTENTE_ID = "toma_utente_id"
     const val EXTRA_TOMA_ID = "toma_id"
     const val EXTRA_NOME = "toma_nome"
     const val EXTRA_HORA = "toma_hora"
@@ -36,7 +37,7 @@ object NotificacoesHelper {
                     "Avisos de toma (ecrã inteiro)",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Aviso grande para tomar o medicamento, com as opções Tomada e Adiar"
+                    description = "Aviso grande para tomar o medicamento, com as opções Tomei, Adiar e Não tomei"
                     enableVibration(true)
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                 }
@@ -58,30 +59,39 @@ object NotificacoesHelper {
         Build.VERSION.SDK_INT < 34 ||
             context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
-    fun intentAlarme(context: Context, tomaId: String, nome: String, hora: Long, abrirAdiar: Boolean): Intent =
+    fun intentAlarme(
+        context: Context, uid: String, tomaId: String, nome: String, hora: Long, abrirAdiar: Boolean
+    ): Intent =
         Intent(context, pt.upcacare.app.ui.alarme.AlarmeTomaActivity::class.java)
+            .setData(android.net.Uri.Builder().scheme("upcacare").authority("aviso")
+                .appendPath(uid).appendPath(tomaId).appendPath(abrirAdiar.toString()).build())
+            .putExtra(EXTRA_UTENTE_ID, uid)
             .putExtra(EXTRA_TOMA_ID, tomaId)
             .putExtra(EXTRA_NOME, nome)
             .putExtra(EXTRA_HORA, hora)
             .putExtra(EXTRA_ABRIR_ADIAR, abrirAdiar)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
-    // Aviso de toma: ecrã inteiro, não se pode dispensar e só tem duas opções (Tomada e Adiar).
-    fun mostrarToma(context: Context, tomaId: String, nome: String, hora: Long, titulo: String, texto: String) {
+    fun mostrarToma(context: Context, uid: String, tomaId: String, nome: String, hora: Long, titulo: String, texto: String) {
         if (!temPermissao(context)) return
         val id = TomaAcoes.idNotificacao(tomaId)
 
         fun abrirAlarme(abrirAdiar: Boolean, codigo: Int): PendingIntent = PendingIntent.getActivity(
             context,
             id + codigo,
-            intentAlarme(context, tomaId, nome, hora, abrirAdiar),
+            intentAlarme(context, uid, tomaId, nome, hora, abrirAdiar),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val tomada = PendingIntent.getBroadcast(
+        fun acaoToma(acao: String): PendingIntent = PendingIntent.getBroadcast(
             context,
             id,
-            Intent(context, AcaoTomaReceiver::class.java).putExtra(EXTRA_TOMA_ID, tomaId),
+            Intent(context, AcaoTomaReceiver::class.java)
+                .setAction(acao)
+                .setData(android.net.Uri.Builder().scheme("upcacare").authority("acao-toma")
+                    .appendPath(uid).appendPath(tomaId).build())
+                .putExtra(EXTRA_UTENTE_ID, uid)
+                .putExtra(EXTRA_TOMA_ID, tomaId),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
@@ -97,8 +107,9 @@ object NotificacoesHelper {
             .setAutoCancel(false)
             .setFullScreenIntent(abrirAlarme(false, 1), true)
             .setContentIntent(abrirAlarme(false, 2))
-            .addAction(0, "TOMADA", tomada)
-            .addAction(0, "ADIAR", abrirAlarme(true, 3))
+            .addAction(0, "Tomei", acaoToma(AcaoTomaReceiver.TOMEI))
+            .addAction(0, "Adiar", abrirAlarme(true, 3))
+            .addAction(0, "Não tomei", acaoToma(AcaoTomaReceiver.NAO_TOMEI))
             .build()
         try {
             NotificationManagerCompat.from(context).notify(id, notificacao)

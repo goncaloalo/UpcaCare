@@ -1,5 +1,6 @@
 package pt.upcacare.app.ui.medicamentos
 
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,12 +42,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import pt.upcacare.app.repositories.Medicamento
+import pt.upcacare.app.repositories.RegistoTomaPendente
+import pt.upcacare.app.repositories.SincronizacaoTomas
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
@@ -56,6 +60,8 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
     val viewModel: MedicamentosViewModel = hiltViewModel()
     val registo by viewModel.registo.collectAsState(initial = null)
     val lista = registo?.medicamentos.orEmpty()
+    val sincronizacao by viewModel.sincronizacao.collectAsState(initial = SincronizacaoTomas())
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val formato = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
     val formatoData = remember { DateFormat.getDateInstance(DateFormat.SHORT) }
@@ -83,6 +89,13 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
 
         (erro ?: registo?.erro)?.let { mensagem ->
             Text(mensagem, color = MaterialTheme.colorScheme.error)
+        }
+
+        if (sincronizacao.pendentes.isNotEmpty()) {
+            Text("Há registos de toma a aguardar sincronização.")
+        }
+        if (sincronizacao.falhas.isNotEmpty()) {
+            Text("Há registos de toma que não foram sincronizados.", color = MaterialTheme.colorScheme.error)
         }
 
         LazyColumn {
@@ -180,6 +193,7 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
             onAlterarDataHora = { dataHoraIndependenteMillis = it },
             onCancelar = { aRegistarIndependente = false },
             onConfirmar = {
+                if (aGuardar) return@DialogTomaIndependente
                 aGuardar = true
                 erro = null
                 scope.launch {
@@ -190,6 +204,7 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
                             dataHoraRealizada = Date(dataHoraIndependenteMillis),
                             realizada = true
                         )
+                        Toast.makeText(context, RegistoTomaPendente.MENSAGEM_GUARDADA, Toast.LENGTH_LONG).show()
                         aRegistarIndependente = false
                     } catch (cancelamento: CancellationException) {
                         throw cancelamento
@@ -231,6 +246,7 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
                                     tomaPendenteId = tomaPendenteId,
                                     realizada = tomaPendenteRealizada
                                 )
+                                Toast.makeText(context, RegistoTomaPendente.MENSAGEM_GUARDADA, Toast.LENGTH_LONG).show()
                                 tomaPendenteId = null
                             } catch (cancelamento: CancellationException) {
                                 throw cancelamento
@@ -307,7 +323,9 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(data, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                Row {
+                                if (toma.id in sincronizacao.pendentes) {
+                                    Text("A sincronizar", style = MaterialTheme.typography.bodySmall)
+                                } else Row {
                                     TextButton(
                                         enabled = !aGuardar,
                                         onClick = {
@@ -334,6 +352,7 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
                             val estado = when {
                                 toma.estado == "realizada" && toma.prevista == null -> "Realizada (independente)"
                                 toma.estado == "realizada" -> "Realizada"
+                                toma.estado == "cancelada" -> "Cancelada"
                                 toma.estado == "nao_realizada" -> "Não realizada"
                                 else -> toma.estado
                             }

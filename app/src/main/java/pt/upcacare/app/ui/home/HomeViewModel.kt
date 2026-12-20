@@ -61,7 +61,7 @@ class HomeViewModel @Inject constructor(
                 HomeState(
                     nome = nome?.trim()?.substringBefore(' ')?.takeIf { it.isNotEmpty() },
                     tomasHoje = registo.tomas
-                        .filter { it.prevista != null && chaveDoDia(it.prevista) == hoje && nomes.containsKey(it.medicamentoId) }
+                        .filter { it.estado != "cancelada" && it.prevista != null && chaveDoDia(it.prevista) == hoje && nomes.containsKey(it.medicamentoId) }
                         .map { TomaDeHoje(it.id, it.prevista!!, nomes.getValue(it.medicamentoId), it.estado) }
                         .sortedBy { it.hora },
                     proximosExames = exames

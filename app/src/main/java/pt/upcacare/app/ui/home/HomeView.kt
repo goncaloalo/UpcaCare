@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import pt.upcacare.app.ui.stock.AlertasStockEReceitas
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -36,7 +37,9 @@ fun HomeView(
     onMedicamentos: () -> Unit = {},
     onCalendario: () -> Unit = {},
     onAlertas: () -> Unit = {},
-    onPerfil: () -> Unit = {}
+    onPerfil: () -> Unit = {},
+    onStock: () -> Unit = {},
+    onReceitas: () -> Unit = {}
 ) {
     val viewModel: HomeViewModel = hiltViewModel()
     val estado by viewModel.estado.collectAsState()
@@ -146,6 +149,8 @@ fun HomeView(
                 Text("›", style = MaterialTheme.typography.headlineMedium)
             }
         }
+
+        AlertasStockEReceitas(onStock = onStock, onReceitas = onReceitas)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             TextButton(onClick = onCalendario, modifier = Modifier.weight(1f)) { Text("Abrir calendário") }

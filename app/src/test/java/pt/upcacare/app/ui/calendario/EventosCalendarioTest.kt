@@ -28,6 +28,13 @@ class EventosCalendarioTest {
     }
 
     @Test
+    fun naoApresentaCancelamentosComoPendentes() {
+        val cancelada = Toma("t4", "m1", instante(20, 10), null, "cancelada")
+        val agenda = registo.copy(tomas = registo.tomas + cancelada)
+        assertEquals(construirEventos(registo, emptyList()), construirEventos(agenda, emptyList()))
+    }
+
+    @Test
     fun filtraPorTipo() {
         val eventos = construirEventos(registo, emptyList())
         assertEquals(2, filtrarEventos(eventos, FiltroCalendario.MEDICAMENTOS).size)

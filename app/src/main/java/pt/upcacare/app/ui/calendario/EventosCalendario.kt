@@ -29,6 +29,7 @@ fun chaveDoDia(millis: Long): Int {
 fun construirEventos(registo: RegistoMedicamentos, exames: List<Exame>): List<EventoCalendario> {
     val medicamentos = registo.medicamentos.associateBy { it.id }
     val tomas = registo.tomas.mapNotNull { toma ->
+        if (toma.estado == "cancelada") return@mapNotNull null
         val medicamento = medicamentos[toma.medicamentoId] ?: return@mapNotNull null
         val prevista = toma.prevista ?: return@mapNotNull null
         val estado = when (toma.estado) {

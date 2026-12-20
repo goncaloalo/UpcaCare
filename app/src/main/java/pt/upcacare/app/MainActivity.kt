@@ -73,8 +73,16 @@ private const val RESULTADO_INFOMED = "resultadoInfomed"
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    private val protecao by lazy { Protecao(this) }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) protecao.bloquear()
+        super.onStop()
+    }
+
     override fun onStart() {
         super.onStart()
+        protecao.verificar()
         AtualizarTomasWorker.agendar(this)
         NotificacoesWorker.agendar(this)
     }
@@ -83,6 +91,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
+            if (protecao.bloqueada) {
+                UpcaCareTheme { protecao.Desbloquear() }
+            }
             val navController = rememberNavController()
             var title by remember { mutableStateOf("UpcaCare") }
             var isBaseScreen by remember { mutableStateOf(true) }
@@ -148,6 +159,7 @@ class MainActivity : ComponentActivity() {
                             isBaseScreen = true
                             title = "UpcaCare"
                             val scope = rememberCoroutineScope()
+                            LaunchedEffect(Unit) { protecao.verificar() }
                             // Android 13+: pede a permissão para mostrar notificações (RF19, RF20, RF21).
                             val pedirNotificacoes = rememberLauncherForActivityResult(
                                 ActivityResultContracts.RequestPermission()
@@ -156,7 +168,8 @@ class MainActivity : ComponentActivity() {
                             var pedirEcraInteiro by remember { mutableStateOf(false) }
                             // Permissão "aparecer sobre outras aplicações": o aviso abre como um despertador, mesmo com o telemóvel em uso
                             var pedirSobrepor by remember { mutableStateOf(false) }
-                            LaunchedEffect(Unit) {
+                            LaunchedEffect(protecao.bloqueada) {
+                                if (protecao.bloqueada) return@LaunchedEffect
                                 if (!NotificacoesHelper.podeUsarEcraInteiro(this@MainActivity)) {
                                     pedirEcraInteiro = true
                                 } else if (!Settings.canDrawOverlays(this@MainActivity)) {
@@ -168,7 +181,7 @@ class MainActivity : ComponentActivity() {
                                     pedirNotificacoes.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
                             }
-                            if (pedirEcraInteiro) {
+                            if (pedirEcraInteiro && !protecao.bloqueada) {
                                 AlertDialog(
                                     onDismissRequest = {
                                         pedirEcraInteiro = false
@@ -200,7 +213,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 )
                             }
-                            if (pedirSobrepor) {
+                            if (pedirSobrepor && !protecao.bloqueada) {
                                 AlertDialog(
                                     onDismissRequest = { pedirSobrepor = false },
                                     title = { Text("Aviso como despertador") },
@@ -224,6 +237,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             topBarActions = {
+                                TextButton(onClick = { navController.navigate("mais") }) { Text("Mais") }
                                 Text(
                                     "Logout",
                                     modifier = Modifier
@@ -238,6 +252,7 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                                 Firebase.auth.signOut()
+                                                pt.upcacare.app.widget.WidgetTomas.limpar(this@MainActivity)
                                                 navController.navigate(Screen.Login.route) {
                                                     popUpTo(Screen.Home.route) { inclusive = true }
                                                 }
@@ -246,6 +261,8 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             HomeView(
+                                onStock = { navController.navigate("mais/stock") },
+                                onReceitas = { navController.navigate("mais/receitas") },
                                 onExames = { navController.navigate(Screen.Exames.route) },
                                 onMedicamentos = {
                                     AtualizarTomasWorker.agendar(this@MainActivity)
@@ -255,6 +272,20 @@ class MainActivity : ComponentActivity() {
                                 onAlertas = { navController.navigate(Screen.Alertas.route) },
                                 onPerfil = { navController.navigate(Screen.Profile.route) }
                             )
+                        }
+                        composable("mais") {
+                            title = "Mais"
+                            isBaseScreen = false
+                            topBarActions = {}
+                            Mais(protecao) { navController.navigate(it) }
+                        }
+                        ferramentas.forEach { ferramenta ->
+                            composable("mais/" + ferramenta.rota) {
+                                title = ferramenta.titulo
+                                isBaseScreen = false
+                                topBarActions = {}
+                                ferramenta.conteudo()
+                            }
                         }
                         composable(route = Screen.Calendario.route) {
                             isBaseScreen = true

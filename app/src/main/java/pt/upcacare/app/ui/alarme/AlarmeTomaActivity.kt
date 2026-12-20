@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -36,17 +37,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import pt.upcacare.app.repositories.NotificacoesHelper
 import pt.upcacare.app.repositories.TomaAcoes
+import pt.upcacare.app.repositories.RegistoTomaPendente
 import pt.upcacare.app.ui.theme.UpcaCareTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// Aviso de toma em ecrã inteiro, pensado para utentes idosos: letras grandes e só duas opções (Tomada e Adiar).
 class AlarmeTomaActivity : ComponentActivity() {
+    private var uid: String? = null
     private var tomaId by mutableStateOf<String?>(null)
     private var nome by mutableStateOf("")
     private var hora by mutableStateOf(0L)
@@ -56,24 +59,32 @@ class AlarmeTomaActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         mostrarSobreOBloqueio()
         ler(intent)
+        if (uid == null || uid != FirebaseAuth.getInstance().currentUser?.uid) {
+            finishAndRemoveTask()
+            return
+        }
         setContent {
             UpcaCareTheme {
                 val scope = rememberCoroutineScope()
                 var aProcessar by remember { mutableStateOf(false) }
                 var erro by remember { mutableStateOf<String?>(null) }
 
-                fun executar(acao: suspend (String) -> Unit) {
+                fun executar(registo: Boolean, acao: suspend (String, String) -> Unit) {
+                    if (aProcessar) return
                     val id = tomaId ?: return
+                    val utente = uid ?: return
                     aProcessar = true
                     erro = null
                     scope.launch {
                         try {
-                            acao(id)
+                            acao(utente, id)
+                            if (registo) Toast.makeText(applicationContext, RegistoTomaPendente.MENSAGEM_GUARDADA, Toast.LENGTH_LONG).show()
                             finishAndRemoveTask()
                         } catch (cancelamento: CancellationException) {
                             throw cancelamento
                         } catch (_: Exception) {
-                            erro = "Não foi possível guardar. Verifique a ligação à internet e tente novamente."
+                            erro = if (registo) "Não foi possível guardar a toma. Tente novamente."
+                                else "Não foi possível adiar a toma. Verifique a ligação à internet e tente novamente."
                             aProcessar = false
                         }
                     }
@@ -85,8 +96,9 @@ class AlarmeTomaActivity : ComponentActivity() {
                     abrirAdiar = abrirAdiar,
                     aProcessar = aProcessar,
                     erro = erro,
-                    onTomada = { executar { TomaAcoes.confirmar(applicationContext, it) } },
-                    onAdiar = { minutos -> executar { TomaAcoes.adiar(applicationContext, it, minutos) } }
+                    onTomada = { executar(true) { utente, id -> TomaAcoes.registar(applicationContext, utente, id, true) } },
+                    onNaoTomada = { executar(true) { utente, id -> TomaAcoes.registar(applicationContext, utente, id, false) } },
+                    onAdiar = { minutos -> executar(false) { utente, id -> TomaAcoes.adiar(applicationContext, utente, id, minutos) } }
                 )
             }
         }
@@ -96,9 +108,11 @@ class AlarmeTomaActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         ler(intent)
+        if (uid == null || uid != FirebaseAuth.getInstance().currentUser?.uid) finishAndRemoveTask()
     }
 
     private fun ler(intent: Intent) {
+        uid = intent.getStringExtra(NotificacoesHelper.EXTRA_UTENTE_ID)
         tomaId = intent.getStringExtra(NotificacoesHelper.EXTRA_TOMA_ID)
         nome = intent.getStringExtra(NotificacoesHelper.EXTRA_NOME).orEmpty()
         hora = intent.getLongExtra(NotificacoesHelper.EXTRA_HORA, System.currentTimeMillis())
@@ -129,12 +143,13 @@ private fun AlarmeTomaEcra(
     aProcessar: Boolean,
     erro: String?,
     onTomada: () -> Unit,
+    onNaoTomada: () -> Unit,
     onAdiar: (Int) -> Unit
 ) {
     var aEscolherAdiar by remember(abrirAdiar) { mutableStateOf(abrirAdiar) }
     val formatoHora = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
-    // O botão "voltar" não fecha o aviso: só volta das opções de adiar para as duas opções principais.
+    // O botão voltar fecha a escolha do tempo de adiamento.
     BackHandler(enabled = true) {
         if (aEscolherAdiar) aEscolherAdiar = false
     }
@@ -176,7 +191,7 @@ private fun AlarmeTomaEcra(
                     modifier = Modifier.fillMaxWidth().height(120.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32), contentColor = Color.White)
                 ) {
-                    Text("TOMADA", fontSize = 38.sp, fontWeight = FontWeight.Bold)
+                    Text("Tomei", fontSize = 38.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(20.dp))
                 OutlinedButton(
@@ -184,8 +199,13 @@ private fun AlarmeTomaEcra(
                     enabled = !aProcessar,
                     modifier = Modifier.fillMaxWidth().height(96.dp)
                 ) {
-                    Text("ADIAR", fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                    Text("Adiar", fontSize = 32.sp, fontWeight = FontWeight.Bold)
                 }
+                Spacer(Modifier.height(12.dp))
+                TextButton(onClick = onNaoTomada, enabled = !aProcessar) {
+                    Text("Não tomei", fontSize = 24.sp)
+                }
+
             } else {
                 Text(
                     "Adiar por quanto tempo?",

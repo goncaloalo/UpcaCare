@@ -1,7 +1,7 @@
 package pt.upcacare.app.ui.medicamentos
 
 import android.content.Context
-import androidx.core.app.NotificationManagerCompat
+import pt.upcacare.app.repositories.EstadoRegistoToma
 import androidx.lifecycle.ViewModel
 import com.google.firebase.auth.FirebaseAuth
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -12,7 +12,8 @@ import pt.upcacare.app.repositories.InfomedSugestoes
 import pt.upcacare.app.repositories.Medicamento
 import pt.upcacare.app.repositories.MedicamentosRepository
 import pt.upcacare.app.repositories.RegistoMedicamentos
-import pt.upcacare.app.repositories.TomaAcoes
+import pt.upcacare.app.repositories.RegistoTomaPendente
+import pt.upcacare.app.repositories.SincronizacaoTomas
 import java.util.Date
 import javax.inject.Inject
 
@@ -25,6 +26,8 @@ class MedicamentosViewModel @Inject constructor(
 ) : ViewModel() {
     private val utenteId = auth.currentUser?.uid
     val temSessao = utenteId != null
+    internal val sincronizacao = utenteId?.let { RegistoTomaPendente.observar(context, it) }
+        ?: flowOf(SincronizacaoTomas())
     val registo = utenteId?.let(repositorio::observar)?.catch {
         emit(RegistoMedicamentos(erro = "Não foi possível carregar o registo. Volte a abrir Medicamentos para tentar novamente."))
     } ?: flowOf(RegistoMedicamentos())
@@ -83,9 +86,14 @@ class MedicamentosViewModel @Inject constructor(
         dataHoraRealizada: Date = Date(),
         realizada: Boolean = true
     ) {
-        repositorio.registarToma(sessaoAtual(), medicamento, tomaPendenteId, dataHoraRealizada, realizada)
-        // Se havia aviso em ecrã inteiro para esta toma, deixa de fazer sentido
-        tomaPendenteId?.let { NotificationManagerCompat.from(context).cancel(TomaAcoes.idNotificacao(it)) }
+        RegistoTomaPendente.guardar(
+            context = context,
+            uid = sessaoAtual(),
+            tomaPendenteId = tomaPendenteId,
+            medicamentoId = medicamento.id,
+            instanteMillis = dataHoraRealizada.time,
+            estado = if (realizada) EstadoRegistoToma.REALIZADA else EstadoRegistoToma.NAO_REALIZADA
+        )
     }
 
     suspend fun excluir(medicamento: Medicamento) {

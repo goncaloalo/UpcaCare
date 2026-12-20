@@ -1,0 +1,37 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_tomas_raiz"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_tomas_fundo"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="4dp"
+        android:text="@string/widget_tomas_titulo"
+        android:textColor="#132D34"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_tomas_mensagem"
+        style="@style/WidgetTomasTexto"
+        android:text="@string/widget_tomas_descricao" />
+
+    <TextView
+        android:id="@+id/widget_tomas_primeira"
+        style="@style/WidgetTomasTexto"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/widget_tomas_segunda"
+        style="@style/WidgetTomasTexto"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/widget_tomas_terceira"
+        style="@style/WidgetTomasTexto"
+        android:visibility="gone" />
+</LinearLayout>

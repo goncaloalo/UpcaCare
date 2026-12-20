@@ -43,7 +43,7 @@ object AlarmesTomas {
                 listener = FirebaseFirestore.getInstance().collection("users").document(uid)
                     .collection("tomas").whereEqualTo("estado", "pendente")
                     .addSnapshotListener { snapshot, erro ->
-                        if (erro == null && snapshot != null) aplicar(app, snapshot.documents)
+                        if (erro == null && snapshot != null) aplicar(app, uid, snapshot.documents)
                     }
             }
         }
@@ -54,11 +54,12 @@ object AlarmesTomas {
             .setAction(ACAO)
             .setData(Uri.parse("upcacare://toma/$tomaId"))
 
-    private fun agendarUma(context: Context, tomaId: String, nome: String, hora: Long, quando: Long) {
+    private fun agendarUma(context: Context, uid: String, tomaId: String, nome: String, hora: Long, quando: Long) {
         val gestor = context.getSystemService(AlarmManager::class.java)
         val operacao = PendingIntent.getBroadcast(
             context, 0,
             intentDoAlarme(context, tomaId)
+                .putExtra(NotificacoesHelper.EXTRA_UTENTE_ID, uid)
                 .putExtra(NotificacoesHelper.EXTRA_TOMA_ID, tomaId)
                 .putExtra(NotificacoesHelper.EXTRA_NOME, nome)
                 .putExtra(NotificacoesHelper.EXTRA_HORA, hora),
@@ -89,7 +90,7 @@ object AlarmesTomas {
 
     // Alinha os alarmes com as tomas pendentes: agenda as novas e cancela as que já não fazem sentido.
     @Synchronized
-    private fun aplicar(context: Context, tomas: List<DocumentSnapshot>) {
+    private fun aplicar(context: Context, uid: String, tomas: List<DocumentSnapshot>) {
         val agora = System.currentTimeMillis()
         val novos = tomas.mapNotNull { toma ->
             val prevista = toma.getTimestamp("dataHoraPrevista")?.toDate()?.time ?: return@mapNotNull null
@@ -103,7 +104,7 @@ object AlarmesTomas {
         val anteriores = prefs.getStringSet(CHAVE, emptySet()).orEmpty()
         val ids = novos.map { it.first }.toSet()
         (anteriores - ids).forEach { cancelarUma(context, it) }
-        novos.forEach { (id, nome, tempos) -> agendarUma(context, id, nome, tempos.first, tempos.second) }
+        novos.forEach { (id, nome, tempos) -> agendarUma(context, uid, id, nome, tempos.first, tempos.second) }
         prefs.edit().putStringSet(CHAVE, ids).apply()
     }
 }
