@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import pt.upcacare.app.repositories.AtualizarTomasWorker
 import pt.upcacare.app.repositories.AuditoriaRepository
+import pt.upcacare.app.repositories.AlarmesTomas
 import pt.upcacare.app.repositories.NotificacoesHelper
 import pt.upcacare.app.repositories.NotificacoesWorker
 import pt.upcacare.app.ui.alertas.AlertasView
@@ -85,6 +86,8 @@ class MainActivity : ComponentActivity() {
         protecao.verificar()
         AtualizarTomasWorker.agendar(this)
         NotificacoesWorker.agendar(this)
+        // Se o utilizador acabou de dar a permissão de alarmes exatos, volta a agendar os alarmes
+        AlarmesTomas.reagendar(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -168,8 +171,13 @@ class MainActivity : ComponentActivity() {
                             var pedirEcraInteiro by remember { mutableStateOf(false) }
                             // Permissão "aparecer sobre outras aplicações": o aviso abre como um despertador, mesmo com o telemóvel em uso
                             var pedirSobrepor by remember { mutableStateOf(false) }
+                            // Android 12+: permissão para os alarmes tocarem à hora exata
+                            var pedirAlarmeExato by remember { mutableStateOf(false) }
                             LaunchedEffect(protecao.bloqueada) {
                                 if (protecao.bloqueada) return@LaunchedEffect
+                                if (!AlarmesTomas.podeAgendarExatos(this@MainActivity)) {
+                                    pedirAlarmeExato = true
+                                }
                                 if (!NotificacoesHelper.podeUsarEcraInteiro(this@MainActivity)) {
                                     pedirEcraInteiro = true
                                 } else if (!Settings.canDrawOverlays(this@MainActivity)) {
@@ -180,6 +188,31 @@ class MainActivity : ComponentActivity() {
                                 ) {
                                     pedirNotificacoes.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
+                            }
+                            if (pedirAlarmeExato && !protecao.bloqueada) {
+                                AlertDialog(
+                                    onDismissRequest = { pedirAlarmeExato = false },
+                                    title = { Text("Alarmes à hora certa") },
+                                    text = {
+                                        Text("Para o aviso do medicamento tocar à hora exata, permita \"Alarmes e lembretes\" à UpcaCare nas definições.")
+                                    },
+                                    confirmButton = {
+                                        Button(onClick = {
+                                            pedirAlarmeExato = false
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                                startActivity(
+                                                    Intent(
+                                                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                                        Uri.parse("package:$packageName")
+                                                    )
+                                                )
+                                            }
+                                        }) { Text("Abrir definições") }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { pedirAlarmeExato = false }) { Text("Agora não") }
+                                    }
+                                )
                             }
                             if (pedirEcraInteiro && !protecao.bloqueada) {
                                 AlertDialog(

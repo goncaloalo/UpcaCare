@@ -74,8 +74,8 @@ fun CalendarioView(modifier: Modifier = Modifier) {
     val porDia = remember(eventos) { eventos.groupBy { chaveDoDia(it.quando) } }
     val eventosDoDia = porDia[chaveDoDia(diaSelecionado)].orEmpty()
 
-    val formatoMes = remember { SimpleDateFormat("MMMM yyyy", Locale.getDefault()) }
-    val formatoDia = remember { SimpleDateFormat("EEEE, d 'de' MMMM", Locale.getDefault()) }
+    val formatoMes = remember { SimpleDateFormat("MMMM yyyy", Locale.forLanguageTag("pt-PT")) }
+    val formatoDia = remember { SimpleDateFormat("EEEE, d 'de' MMMM", Locale.forLanguageTag("pt-PT")) }
     val formatoHora = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     Column(modifier = modifier.fillMaxSize()) {

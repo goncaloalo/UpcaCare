@@ -40,7 +40,16 @@ object TomaAcoes {
         db.runTransaction { transacao ->
             val toma = transacao.get(ref)
             check(toma.getString("estado") == "pendente")
-            transacao.update(ref, "adiadaAte", ate, "alertaEm", agora)
+            val campos = mutableMapOf<String, Any>(
+                "dataHoraPrevista" to ate,
+                "notificadaEm" to FieldValue.delete(),
+                "alertaEm" to FieldValue.delete(),
+                "adiadaAte" to FieldValue.delete()
+            )
+            if (toma.getTimestamp("dataHoraOriginal") == null) {
+                toma.getTimestamp("dataHoraPrevista")?.let { campos["dataHoraOriginal"] = it }
+            }
+            transacao.update(ref, campos)
             transacao.set(user.collection("auditoria").document(), mapOf(
                 "dataHora" to FieldValue.serverTimestamp(),
                 "acao" to "toma adiada $minutos min",
