@@ -4,7 +4,9 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.tasks.await
@@ -18,6 +20,17 @@ class ExameRepository @Inject constructor(
 
     private fun exames(uid: String) =
         db.collection("users").document(uid).collection("exames")
+
+    private suspend fun auditar(uid: String, acao: String, idEntidade: String) {
+        db.collection("users").document(uid).collection("auditoria").add(
+            mapOf(
+                "dataHora" to FieldValue.serverTimestamp(),
+                "acao" to acao,
+                "entidade" to "exames",
+                "idEntidade" to idEntidade
+            )
+        ).await()
+    }
 
     // Lista os exames do utilizador autenticado (ordenados por data)
     fun getExames(): Flow<ResultWrapper<List<Exame>>> = flow {
@@ -37,8 +50,23 @@ class ExameRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    // Guarda um novo exame
-    fun addExame(exame: Exame): Flow<ResultWrapper<Unit>> = flow {
+    // Observa os exames em tempo real (usado pelo calendário e pela página inicial)
+    fun observarExames(uid: String): Flow<List<Exame>> = callbackFlow<List<Exame>> {
+        val listener = exames(uid).addSnapshotListener { snapshot, erro ->
+            if (erro != null) {
+                close(erro)
+            } else {
+                trySend(
+                    snapshot?.toObjects(Exame::class.java).orEmpty()
+                        .sortedBy { it.dataHora?.seconds ?: Long.MAX_VALUE }
+                )
+            }
+        }
+        awaitClose { listener.remove() }
+    }
+
+    // Guarda um novo exame e devolve o id gerado
+    fun addExame(exame: Exame): Flow<ResultWrapper<String>> = flow {
         try {
             emit(ResultWrapper.Loading())
             val uid = auth.currentUser?.uid
@@ -47,17 +75,38 @@ class ExameRepository @Inject constructor(
                 return@flow
             }
             val ref = exames(uid).add(exame).await()
-            db.collection("users").document(uid).collection("auditoria").add(
-                mapOf(
-                    "dataHora" to FieldValue.serverTimestamp(),
-                    "acao" to "criar exame",
-                    "entidade" to "exames",
-                    "idEntidade" to ref.id
-                )
-            ).await()
-            emit(ResultWrapper.Success(Unit))
+            auditar(uid, "criar exame", ref.id)
+            emit(ResultWrapper.Success(ref.id))
         } catch (e: Exception) {
             emit(ResultWrapper.Error(e.localizedMessage ?: "Não foi possível guardar o exame"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    // RF21 – edita um exame; os avisos já enviados são repostos porque a data ou as antecedências podem ter mudado
+    fun updateExame(id: String, exame: Exame): Flow<ResultWrapper<String>> = flow {
+        try {
+            emit(ResultWrapper.Loading())
+            val uid = auth.currentUser?.uid
+            if (uid == null) {
+                emit(ResultWrapper.Error("Sessão não iniciada"))
+                return@flow
+            }
+            exames(uid).document(id).update(
+                mapOf(
+                    "nome" to exame.nome,
+                    "dataHora" to exame.dataHora,
+                    "local" to exame.local,
+                    "preparacao" to exame.preparacao,
+                    "lembrete" to exame.lembrete,
+                    "lembretesMinutos" to exame.lembretesMinutos,
+                    "lembretesEnviados" to emptyList<Long>(),
+                    "lembreteEnviadoEm" to FieldValue.delete()
+                )
+            ).await()
+            auditar(uid, "editar exame", id)
+            emit(ResultWrapper.Success(id))
+        } catch (e: Exception) {
+            emit(ResultWrapper.Error(e.localizedMessage ?: "Não foi possível editar o exame"))
         }
     }.flowOn(Dispatchers.IO)
 
@@ -71,14 +120,7 @@ class ExameRepository @Inject constructor(
                 return@flow
             }
             exames(uid).document(id).delete().await()
-            db.collection("users").document(uid).collection("auditoria").add(
-                mapOf(
-                    "dataHora" to FieldValue.serverTimestamp(),
-                    "acao" to "remover exame",
-                    "entidade" to "exames",
-                    "idEntidade" to id
-                )
-            ).await()
+            auditar(uid, "remover exame", id)
             emit(ResultWrapper.Success(Unit))
         } catch (e: Exception) {
             emit(ResultWrapper.Error(e.localizedMessage ?: "Não foi possível remover o exame"))

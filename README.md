@@ -10,8 +10,10 @@ Kotlin, Jetpack Compose (Material 3), MVVM com Hilt, Navigation Compose, Firebas
 
 - Registo de conta, login, logout e edição do perfil (com auditoria de criar conta, login, logout e editar perfil).
 - Medicamentos: registo com sugestões do INFOMED e leitura do código da embalagem, verificação de duplicados (RN07), edição, exclusão, agenda de tomas e registo de tomas.
-- Exames: registo, listagem e remoção, com indicador de lembrete.
-- Notificações Android: hora da toma, alerta de toma pendente (30 minutos depois) e lembrete de exame (nas 24 horas anteriores). A verificação corre a cada 15 minutos com o WorkManager.
+- Exames: registo, edição e remoção, com vários avisos à escolha (5, 10, 15 e 30 minutos, 1, 2 e 3 horas, 1 e 2 dias e 1 semana antes).
+- Página inicial com o resumo do dia (tomas, próximos exames e alertas) e barra de navegação inferior (Início, Medicamentos, Calendário, Exames e Perfil).
+- Calendário mensal com as tomas e os exames, com filtro: todos, só medicamentos ou só exames.
+- Notificações Android: hora da toma, alerta de toma pendente (30 minutos depois) e avisos de exame nas antecedências escolhidas. Cada aviso de exame é agendado com o WorkManager, e uma verificação periódica de 15 em 15 minutos serve de reforço.
 - Alertas e lembretes: histórico de notificações e preferências (notificações ativas e alertas de toma pendente).
 
 ## Executar
@@ -26,4 +28,4 @@ A configuração está em `app/google-services.json`. As regras de segurança re
 
 ## Por implementar
 
-Acompanhamento de doenças crónicas e valores de saúde, simplificação das instruções de exames com IA (a chave do fornecedor ficará apenas no servidor), edição de exames e testes de interface.
+Acompanhamento de doenças crónicas e valores de saúde, simplificação das instruções de exames com IA (a chave do fornecedor ficará apenas no servidor), testes de interface.

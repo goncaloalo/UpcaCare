@@ -11,6 +11,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,11 +31,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -39,6 +50,7 @@ import pt.upcacare.app.repositories.AuditoriaRepository
 import pt.upcacare.app.repositories.NotificacoesHelper
 import pt.upcacare.app.repositories.NotificacoesWorker
 import pt.upcacare.app.ui.alertas.AlertasView
+import pt.upcacare.app.ui.calendario.CalendarioView
 import pt.upcacare.app.ui.components.MyTopBar
 import pt.upcacare.app.ui.exames.ExamesView
 import pt.upcacare.app.ui.home.HomeView
@@ -75,9 +87,36 @@ class MainActivity : ComponentActivity() {
                 if (Firebase.auth.currentUser != null) Screen.Home.route else Screen.Login.route
             }
 
+            val entradaAtual by navController.currentBackStackEntryAsState()
+            val rotaAtual = entradaAtual?.destination?.route
+
             UpcaCareTheme {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
+                    bottomBar = {
+                        // Barra de navegação inferior nos ecrãs principais (depois do login)
+                        if (ITENS_NAVEGACAO.any { it.screen.route == rotaAtual }) {
+                            NavigationBar {
+                                ITENS_NAVEGACAO.forEach { item ->
+                                    NavigationBarItem(
+                                        selected = rotaAtual == item.screen.route,
+                                        onClick = {
+                                            if (item.screen == Screen.Medicamentos) {
+                                                AtualizarTomasWorker.agendar(this@MainActivity)
+                                            }
+                                            navController.navigate(item.screen.route) {
+                                                popUpTo(Screen.Home.route) { saveState = true }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        },
+                                        icon = { Icon(item.icone, contentDescription = item.rotulo) },
+                                        label = { Text(item.rotulo) }
+                                    )
+                                }
+                            }
+                        }
+                    },
                     topBar = {
                         MyTopBar(
                             navController = navController,
@@ -94,7 +133,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         composable(route = Screen.Home.route) {
                             isBaseScreen = true
-                            title = "Home"
+                            title = "UpcaCare"
                             val scope = rememberCoroutineScope()
                             // Android 13+: pede a permissão para mostrar notificações (RF19, RF20, RF21).
                             val pedirNotificacoes = rememberLauncherForActivityResult(
@@ -135,18 +174,25 @@ class MainActivity : ComponentActivity() {
                                     AtualizarTomasWorker.agendar(this@MainActivity)
                                     navController.navigate(Screen.Medicamentos.route)
                                 },
+                                onCalendario = { navController.navigate(Screen.Calendario.route) },
                                 onAlertas = { navController.navigate(Screen.Alertas.route) },
                                 onPerfil = { navController.navigate(Screen.Profile.route) }
                             )
                         }
+                        composable(route = Screen.Calendario.route) {
+                            isBaseScreen = true
+                            title = "Calendário"
+                            topBarActions = {}
+                            CalendarioView()
+                        }
                         composable(route = Screen.Exames.route) {
-                            isBaseScreen = false
+                            isBaseScreen = true
                             title = "Exames"
                             topBarActions = {}
                             ExamesView()
                         }
                         composable(route = Screen.Medicamentos.route) {
-                            isBaseScreen = false
+                            isBaseScreen = true
                             title = "Medicamentos"
                             topBarActions = {}
                             MedicamentosView(onAdicionar = { navController.navigate(Screen.AdicionarMedicamento.route) })
@@ -197,7 +243,7 @@ class MainActivity : ComponentActivity() {
                             AlertasView()
                         }
                         composable(route = Screen.Profile.route) {
-                            isBaseScreen = false
+                            isBaseScreen = true
                             title = "O meu perfil"
                             topBarActions = {}
                             ProfileView()
@@ -235,4 +281,15 @@ sealed class Screen(val route: String) {
     object Infomed : Screen("infomed?registo={registo}")
     object Profile : Screen("profile")
     object Alertas : Screen("alertas")
+    object Calendario : Screen("calendario")
 }
+
+private data class ItemNavegacao(val screen: Screen, val rotulo: String, val icone: ImageVector)
+
+private val ITENS_NAVEGACAO = listOf(
+    ItemNavegacao(Screen.Home, "Início", Icons.Filled.Home),
+    ItemNavegacao(Screen.Medicamentos, "Medicamentos", Icons.Filled.Favorite),
+    ItemNavegacao(Screen.Calendario, "Calendário", Icons.Filled.DateRange),
+    ItemNavegacao(Screen.Exames, "Exames", Icons.Filled.Info),
+    ItemNavegacao(Screen.Profile, "Perfil", Icons.Filled.Person)
+)
