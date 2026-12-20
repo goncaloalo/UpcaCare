@@ -1,6 +1,9 @@
 package pt.upcacare.app
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -17,7 +20,10 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -146,12 +152,42 @@ class MainActivity : ComponentActivity() {
                             val pedirNotificacoes = rememberLauncherForActivityResult(
                                 ActivityResultContracts.RequestPermission()
                             ) { }
+                            // Android 14+: permissão para os avisos de toma aparecerem em ecrã inteiro
+                            var pedirEcraInteiro by remember { mutableStateOf(false) }
                             LaunchedEffect(Unit) {
+                                if (!NotificacoesHelper.podeUsarEcraInteiro(this@MainActivity)) {
+                                    pedirEcraInteiro = true
+                                }
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                     !NotificacoesHelper.temPermissao(this@MainActivity)
                                 ) {
                                     pedirNotificacoes.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
+                            }
+                            if (pedirEcraInteiro) {
+                                AlertDialog(
+                                    onDismissRequest = { pedirEcraInteiro = false },
+                                    title = { Text("Avisos em ecrã inteiro") },
+                                    text = {
+                                        Text("Para o aviso do medicamento aparecer em ecrã inteiro, mesmo com o telemóvel bloqueado, permita \"Notificações em ecrã inteiro\" nas definições da aplicação.")
+                                    },
+                                    confirmButton = {
+                                        Button(onClick = {
+                                            pedirEcraInteiro = false
+                                            if (Build.VERSION.SDK_INT >= 34) {
+                                                startActivity(
+                                                    Intent(
+                                                        Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                                        Uri.parse("package:$packageName")
+                                                    )
+                                                )
+                                            }
+                                        }) { Text("Abrir definições") }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { pedirEcraInteiro = false }) { Text("Agora não") }
+                                    }
+                                )
                             }
                             topBarActions = {
                                 Text(

@@ -2,6 +2,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <application android:name=".UpcaCareApp" android:label="UpcaCare" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true"  android:windowSoftInputMode="adjustResize">
@@ -10,5 +11,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Aviso de toma em ecrã inteiro (aparece por cima do ecrã de bloqueio) -->
+        <activity
+            android:name=".ui.alarme.AlarmeTomaActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+
+        <receiver android:name=".repositories.AcaoTomaReceiver" android:exported="false" />
     </application>
 </manifest>
