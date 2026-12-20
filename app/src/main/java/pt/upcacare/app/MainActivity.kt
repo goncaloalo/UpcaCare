@@ -1,8 +1,12 @@
 package pt.upcacare.app
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,10 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -24,8 +30,15 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import pt.upcacare.app.repositories.AtualizarTomasWorker
+import pt.upcacare.app.repositories.AuditoriaRepository
+import pt.upcacare.app.repositories.NotificacoesHelper
+import pt.upcacare.app.repositories.NotificacoesWorker
+import pt.upcacare.app.ui.alertas.AlertasView
 import pt.upcacare.app.ui.components.MyTopBar
 import pt.upcacare.app.ui.exames.ExamesView
 import pt.upcacare.app.ui.home.HomeView
@@ -45,6 +58,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AtualizarTomasWorker.agendar(this)
+        NotificacoesWorker.agendar(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,15 +95,36 @@ class MainActivity : ComponentActivity() {
                         composable(route = Screen.Home.route) {
                             isBaseScreen = true
                             title = "Home"
+                            val scope = rememberCoroutineScope()
+                            // Android 13+: pede a permissão para mostrar notificações (RF19, RF20, RF21).
+                            val pedirNotificacoes = rememberLauncherForActivityResult(
+                                ActivityResultContracts.RequestPermission()
+                            ) { }
+                            LaunchedEffect(Unit) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    !NotificacoesHelper.temPermissao(this@MainActivity)
+                                ) {
+                                    pedirNotificacoes.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }
                             topBarActions = {
                                 Text(
                                     "Logout",
                                     modifier = Modifier
                                         .padding(8.dp)
                                         .clickable {
-                                            Firebase.auth.signOut()
-                                            navController.navigate(Screen.Login.route) {
-                                                popUpTo(Screen.Home.route) { inclusive = true }
+                                            scope.launch {
+                                                // RF03 – regista o logout na auditoria antes de terminar a sessão.
+                                                Firebase.auth.currentUser?.uid?.let { uid ->
+                                                    withTimeoutOrNull(3000) {
+                                                        AuditoriaRepository(FirebaseFirestore.getInstance())
+                                                            .registar(uid, "logout", "users", uid)
+                                                    }
+                                                }
+                                                Firebase.auth.signOut()
+                                                navController.navigate(Screen.Login.route) {
+                                                    popUpTo(Screen.Home.route) { inclusive = true }
+                                                }
                                             }
                                         }
                                 )
@@ -100,6 +135,7 @@ class MainActivity : ComponentActivity() {
                                     AtualizarTomasWorker.agendar(this@MainActivity)
                                     navController.navigate(Screen.Medicamentos.route)
                                 },
+                                onAlertas = { navController.navigate(Screen.Alertas.route) },
                                 onPerfil = { navController.navigate(Screen.Profile.route) }
                             )
                         }
@@ -154,6 +190,12 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         }
+                        composable(route = Screen.Alertas.route) {
+                            isBaseScreen = false
+                            title = "Alertas e lembretes"
+                            topBarActions = {}
+                            AlertasView()
+                        }
                         composable(route = Screen.Profile.route) {
                             isBaseScreen = false
                             title = "O meu perfil"
@@ -192,4 +234,5 @@ sealed class Screen(val route: String) {
     object AdicionarMedicamento : Screen("adicionar-medicamento")
     object Infomed : Screen("infomed?registo={registo}")
     object Profile : Screen("profile")
+    object Alertas : Screen("alertas")
 }

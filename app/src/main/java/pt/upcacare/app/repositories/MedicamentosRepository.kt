@@ -202,6 +202,74 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
         }
     }
 
+    // RN07 – procura um medicamento ativo igual (mesmo nome) ou com o mesmo princípio ativo.
+    suspend fun procurarDuplicado(uid: String, nome: String, principioAtivo: String): Medicamento? {
+        val ativos = utente(uid).collection("medicamentos").whereEqualTo("estado", "ativo")
+            .get().await().documents.mapNotNull { documento ->
+                Medicamento(
+                    id = documento.id,
+                    nome = documento.getString("nome") ?: return@mapNotNull null,
+                    dosagem = documento.getString("dosagem") ?: "",
+                    ativo = true,
+                    principioAtivo = documento.getString("principioAtivo") ?: ""
+                )
+            }
+        return encontrarDuplicado(ativos, nome, principioAtivo)
+    }
+
+    // RF13 – edita os dados do medicamento e volta a gerar as tomas futuras com os novos horários.
+    suspend fun editar(
+        uid: String,
+        medicamentoId: String,
+        nome: String,
+        principioAtivo: String,
+        dosagem: String,
+        frequencia: String,
+        horarios: List<String>
+    ) {
+        val user = utente(uid)
+        val medRef = user.collection("medicamentos").document(medicamentoId)
+        val agora = System.currentTimeMillis()
+
+        // 1. Apagar as tomas futuras ainda pendentes (as passadas e as já registadas ficam no histórico).
+        do {
+            val futuras = user.collection("tomas")
+                .whereEqualTo("medicamentoId", medicamentoId)
+                .whereEqualTo("estado", "pendente")
+                .get(Source.SERVER).await().documents.filter {
+                    (it.getTimestamp("dataHoraPrevista")?.toDate()?.time ?: 0L) > agora
+                }
+            val lote = futuras.take(TOMAS_POR_LOTE)
+            if (lote.isNotEmpty()) {
+                val batch = db.batch()
+                lote.forEach { batch.delete(it.reference) }
+                batch.commit().await()
+            }
+        } while (futuras.size > TOMAS_POR_LOTE)
+
+        // 2. Atualizar o medicamento e reiniciar o cursor da agenda.
+        db.runTransaction { transacao ->
+            val atual = transacao.get(medRef)
+            check(atual.exists() && atual.getString("estado") == "ativo")
+            transacao.update(
+                medRef,
+                mapOf(
+                    "nome" to nome,
+                    "principioAtivo" to principioAtivo,
+                    "dosagem" to dosagem,
+                    "frequencia" to frequencia,
+                    "horarios" to horarios,
+                    "tomasGeradasAte" to null,
+                    "revisaoTomas" to FieldValue.increment(1L)
+                )
+            )
+            Unit
+        }.await()
+
+        // 3. Gerar de novo as tomas futuras (não repete as que já existem).
+        atualizarAgenda(uid)
+    }
+
     suspend fun excluir(uid: String, medicamentoId: String) {
         val user = utente(uid)
         val medRef = user.collection("medicamentos").document(medicamentoId)
@@ -257,6 +325,19 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
 }
 
 private const val TOMAS_POR_LOTE = 400
+
+internal fun encontrarDuplicado(
+    ativos: List<Medicamento>,
+    nome: String,
+    principioAtivo: String
+): Medicamento? {
+    val nomeNorm = nome.trim().lowercase()
+    val principioNorm = principioAtivo.trim().lowercase()
+    return ativos.firstOrNull { existente ->
+        existente.nome.trim().lowercase() == nomeNorm ||
+            (principioNorm.isNotEmpty() && existente.principioAtivo.trim().lowercase() == principioNorm)
+    }
+}
 
 internal fun gerarDatasDasTomas(
     horarios: List<String>,

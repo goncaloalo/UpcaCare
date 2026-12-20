@@ -111,6 +111,38 @@ fun AdicionarMedicamentoView(
     var aLer by remember { mutableStateOf(false) }
     var aGuardar by remember { mutableStateOf(false) }
     var erro by remember { mutableStateOf<String?>(null) }
+    var duplicadoDe by remember { mutableStateOf<String?>(null) }
+
+    // RN07 – antes de guardar, avisa se já existe um medicamento igual ou com o mesmo princípio ativo.
+    val guardar: (Boolean) -> Unit = { ignorarDuplicado ->
+        aGuardar = true
+        erro = null
+        scope.launch {
+            try {
+                val duplicado = if (ignorarDuplicado) null else viewModel.procurarDuplicado(nome, principioAtivo)
+                if (duplicado != null) {
+                    duplicadoDe = duplicado.nome
+                } else {
+                    viewModel.adicionar(
+                        nome = nome,
+                        principioAtivo = principioAtivo,
+                        dosagem = dosagem,
+                        frequencia = frequencia,
+                        horarios = horarios,
+                        dataInicio = Date(dataInicioMillis),
+                        dataFim = dataFimMillis?.let(::Date)
+                    )
+                    onGuardado()
+                }
+            } catch (cancelamento: CancellationException) {
+                throw cancelamento
+            } catch (_: Exception) {
+                erro = "Não foi possível guardar o medicamento. Tente novamente."
+            } finally {
+                aGuardar = false
+            }
+        }
+    }
 
     LaunchedEffect(resultadoInfomed) {
         if (resultadoInfomed != null) {
@@ -345,30 +377,7 @@ fun AdicionarMedicamentoView(
         Button(
             enabled = nome.isNotBlank() && !periodoInvalido && viewModel.temSessao && !aGuardar && !aLer,
             modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                aGuardar = true
-                erro = null
-                scope.launch {
-                    try {
-                        viewModel.adicionar(
-                            nome = nome,
-                            principioAtivo = principioAtivo,
-                            dosagem = dosagem,
-                            frequencia = frequencia,
-                            horarios = horarios,
-                            dataInicio = Date(dataInicioMillis),
-                            dataFim = dataFimMillis?.let(::Date)
-                        )
-                        onGuardado()
-                    } catch (cancelamento: CancellationException) {
-                        throw cancelamento
-                    } catch (_: Exception) {
-                        erro = "Não foi possível guardar o medicamento. Tente novamente."
-                    } finally {
-                        aGuardar = false
-                    }
-                }
-            }
+            onClick = { guardar(false) }
         ) { Text("Guardar medicamento") }
 
         OutlinedButton(
@@ -407,6 +416,25 @@ fun AdicionarMedicamentoView(
         ) { Text("Pesquisar no INFOMED") }
 
         erro?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+
+    duplicadoDe?.let { existente ->
+        AlertDialog(
+            onDismissRequest = { duplicadoDe = null },
+            title = { Text("Possível duplicação") },
+            text = {
+                Text("Já tem o medicamento \"$existente\" ativo, com o mesmo nome ou princípio ativo. Quer guardar mesmo assim?")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    duplicadoDe = null
+                    guardar(true)
+                }) { Text("Guardar mesmo assim") }
+            },
+            dismissButton = {
+                TextButton(onClick = { duplicadoDe = null }) { Text("Cancelar") }
+            }
+        )
     }
 
     if (aMostrarSeletorHora) {

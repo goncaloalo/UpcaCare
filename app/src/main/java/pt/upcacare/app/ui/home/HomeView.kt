@@ -23,6 +23,7 @@ fun HomeView(
     modifier: Modifier = Modifier,
     onExames: () -> Unit = {},
     onMedicamentos: () -> Unit = {},
+    onAlertas: () -> Unit = {},
     onPerfil: () -> Unit = {}
 ) {
     Column(
@@ -57,6 +58,14 @@ fun HomeView(
                 .padding(vertical = 8.dp)
         ) {
             Text("Medicamentos")
+        }
+        Button(
+            onClick = onAlertas,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+        ) {
+            Text("Alertas e lembretes")
         }
         OutlinedButton(
             onClick = onPerfil,
