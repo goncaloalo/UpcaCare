@@ -5,6 +5,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -18,6 +20,7 @@ import pt.upcacare.app.MainActivity
  * os alarmes são sincronizados; depois de reiniciar o telemóvel são agendados outra vez.
  */
 object AlarmesTomas {
+    private const val TAG = "AlarmesTomas"
     private const val PREFS = "alarmes_tomas"
     private const val CHAVE = "agendados"
     private const val ACAO = "pt.upcacare.app.ALARME_TOMA"
@@ -26,6 +29,23 @@ object AlarmesTomas {
 
     private var iniciado = false
     private var listener: ListenerRegistration? = null
+    private var ultimasTomas: List<DocumentSnapshot> = emptyList()
+
+    // Alarmes exatos precisam de permissão (Android 12+); sem ela usa-se um alarme aproximado
+    fun podeAgendarExatos(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
+    // Chamado quando a app volta ao ecrã (por exemplo depois de o utilizador dar a permissão)
+    @Synchronized
+    fun reagendar(context: Context) {
+        if (ultimasTomas.isEmpty()) return
+        try {
+            aplicar(context.applicationContext, ultimasTomas)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Erro ao reagendar alarmes", e)
+        }
+    }
 
     // Chamado uma vez quando a aplicação arranca; acompanha o início e o fim de sessão.
     @Synchronized
@@ -34,6 +54,7 @@ object AlarmesTomas {
         iniciado = true
         val app = context.applicationContext
         FirebaseAuth.getInstance().addAuthStateListener { auth ->
+            Log.d(TAG, "Sessão: ${auth.currentUser?.uid ?: "sem sessão"}")
             listener?.remove()
             listener = null
             val uid = auth.currentUser?.uid
@@ -43,7 +64,16 @@ object AlarmesTomas {
                 listener = FirebaseFirestore.getInstance().collection("users").document(uid)
                     .collection("tomas").whereEqualTo("estado", "pendente")
                     .addSnapshotListener { snapshot, erro ->
-                        if (erro == null && snapshot != null) aplicar(app, snapshot.documents)
+                        if (erro != null) {
+                            Log.e(TAG, "Listener das tomas falhou", erro)
+                        } else if (snapshot != null) {
+                            try {
+                                aplicar(app, snapshot.documents)
+                            } catch (e: Throwable) {
+                                // Um erro a agendar alarmes nunca deve fechar a aplicação
+                                Log.e(TAG, "Erro ao agendar alarmes", e)
+                            }
+                        }
                     }
             }
         }
@@ -67,7 +97,19 @@ object AlarmesTomas {
         val abrirApp = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        gestor.setAlarmClock(AlarmManager.AlarmClockInfo(quando, abrirApp), operacao)
+        try {
+            if (podeAgendarExatos(context)) {
+                gestor.setAlarmClock(AlarmManager.AlarmClockInfo(quando, abrirApp), operacao)
+                Log.d(TAG, "Alarme exato agendado: $nome ($tomaId) para ${java.util.Date(quando)}")
+            } else {
+                // Sem a permissão de alarmes exatos: alarme aproximado (pode atrasar alguns minutos)
+                gestor.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, quando, operacao)
+                Log.w(TAG, "Sem permissão de alarmes exatos; alarme aproximado: $nome para ${java.util.Date(quando)}")
+            }
+        } catch (e: SecurityException) {
+            Log.e(TAG, "O sistema recusou o alarme de $nome", e)
+            gestor.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, quando, operacao)
+        }
     }
 
     private fun cancelarUma(context: Context, tomaId: String) {
@@ -90,6 +132,7 @@ object AlarmesTomas {
     // Alinha os alarmes com as tomas pendentes: agenda as novas e cancela as que já não fazem sentido.
     @Synchronized
     private fun aplicar(context: Context, tomas: List<DocumentSnapshot>) {
+        ultimasTomas = tomas
         val agora = System.currentTimeMillis()
         val novos = tomas.mapNotNull { toma ->
             val prevista = toma.getTimestamp("dataHoraPrevista")?.toDate()?.time ?: return@mapNotNull null
@@ -99,6 +142,7 @@ object AlarmesTomas {
             Triple(toma.id, toma.getString("medicamentoNome") ?: "medicamento", prevista to quando)
         }.sortedBy { it.third.second }.take(MAXIMO)
 
+        Log.d(TAG, "Tomas pendentes: ${tomas.size}; alarmes a agendar: ${novos.size}")
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val anteriores = prefs.getStringSet(CHAVE, emptySet()).orEmpty()
         val ids = novos.map { it.first }.toSet()

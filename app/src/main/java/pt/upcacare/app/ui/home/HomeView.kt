@@ -41,7 +41,7 @@ fun HomeView(
     val viewModel: HomeViewModel = hiltViewModel()
     val estado by viewModel.estado.collectAsState()
     val formatoHora = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val formatoData = remember { SimpleDateFormat("EEEE, d 'de' MMMM", Locale.getDefault()) }
+    val formatoData = remember { SimpleDateFormat("EEEE, d 'de' MMMM", Locale.forLanguageTag("pt-PT")) }
     val formatoExame = remember { SimpleDateFormat("dd/MM/yyyy 'às' HH:mm", Locale.getDefault()) }
 
     Column(

@@ -205,6 +205,7 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
     ) {
         if (toma != null) {
             NotificacoesHelper.mostrarToma(context, toma.id, toma.nome, toma.hora, titulo, mensagem)
+            NotificacoesHelper.abrirEcraInteiroSobreposto(context, toma.id, toma.nome, toma.hora)
         } else {
             NotificacoesHelper.mostrar(context, idNotificacao, titulo, mensagem)
         }

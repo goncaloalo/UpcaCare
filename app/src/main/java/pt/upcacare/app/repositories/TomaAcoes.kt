@@ -62,15 +62,23 @@ object TomaAcoes {
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         val db = FirebaseFirestore.getInstance()
         val ate = Timestamp(java.util.Date(System.currentTimeMillis() + minutos * 60_000L))
-        db.collection("users").document(uid).collection("tomas").document(tomaId).update(
-            mapOf(
-                "adiadaAte" to ate,
-                // Evita o alerta de "toma pendente" enquanto a toma estiver adiada
-                "alertaEm" to Timestamp.now()
-            )
-        ).await()
+        val tomaRef = db.collection("users").document(uid).collection("tomas").document(tomaId)
+        val atual = tomaRef.get().await()
+        // A hora da toma passa a ser a nova hora: o alarme, a lista de medicamentos, a Home e o calendário
+        // mostram-na logo. A hora original fica guardada em dataHoraOriginal (só da primeira vez).
+        val campos = mutableMapOf<String, Any>(
+            "dataHoraPrevista" to ate,
+            // A toma volta a ser avisada (e alertada, se não for confirmada) a partir da nova hora
+            "notificadaEm" to FieldValue.delete(),
+            "alertaEm" to FieldValue.delete(),
+            "adiadaAte" to FieldValue.delete()
+        )
+        if (atual.getTimestamp("dataHoraOriginal") == null) {
+            atual.getTimestamp("dataHoraPrevista")?.let { campos["dataHoraOriginal"] = it }
+        }
+        tomaRef.update(campos).await()
         NotificationManagerCompat.from(context).cancel(idNotificacao(tomaId))
-        // O alarme à hora do fim do adiamento é reagendado pelo AlarmesTomas (lê adiadaAte)
+        // O alarme para a nova hora é reagendado pelo AlarmesTomas (lê dataHoraPrevista)
         AuditoriaRepository(db).registar(uid, "toma adiada $minutos min", "tomas", tomaId)
     }
 
