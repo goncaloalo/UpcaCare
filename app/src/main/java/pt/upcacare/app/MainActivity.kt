@@ -101,13 +101,20 @@ class MainActivity : ComponentActivity() {
                                     NavigationBarItem(
                                         selected = rotaAtual == item.screen.route,
                                         onClick = {
-                                            if (item.screen == Screen.Medicamentos) {
-                                                AtualizarTomasWorker.agendar(this@MainActivity)
-                                            }
-                                            navController.navigate(item.screen.route) {
-                                                popUpTo(Screen.Home.route) { saveState = true }
-                                                launchSingleTop = true
-                                                restoreState = true
+                                            if (item.screen == Screen.Home) {
+                                                // Volta ao início que já está na pilha; se não estiver, navega para ele
+                                                if (!navController.popBackStack(Screen.Home.route, false)) {
+                                                    navController.navigate(Screen.Home.route) { launchSingleTop = true }
+                                                }
+                                            } else {
+                                                if (item.screen == Screen.Medicamentos) {
+                                                    AtualizarTomasWorker.agendar(this@MainActivity)
+                                                }
+                                                navController.navigate(item.screen.route) {
+                                                    popUpTo(Screen.Home.route) { saveState = true }
+                                                    launchSingleTop = true
+                                                    restoreState = true
+                                                }
                                             }
                                         },
                                         icon = { Icon(item.icone, contentDescription = item.rotulo) },
