@@ -1,5 +1,6 @@
 package pt.upcacare.app.ui.exames
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,6 +47,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import pt.upcacare.app.models.Exame
+import pt.upcacare.app.models.OPCOES_LEMBRETE_EXAME
+import pt.upcacare.app.models.minutosDosAvisos
+import pt.upcacare.app.models.rotuloAntecedencia
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -83,6 +88,10 @@ fun ExamesView(
                     ExameCard(
                         exame = exame,
                         formato = formato,
+                        onEditar = {
+                            viewModel.iniciarEdicao(exame)
+                            showForm = true
+                        },
                         onRemover = { viewModel.removerExame(exame.id) }
                     )
                 }
@@ -90,7 +99,10 @@ fun ExamesView(
         }
 
         FloatingActionButton(
-            onClick = { showForm = true },
+            onClick = {
+                viewModel.limparFormulario()
+                showForm = true
+            },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(16.dp)
@@ -112,6 +124,7 @@ fun ExamesView(
 private fun ExameCard(
     exame: Exame,
     formato: SimpleDateFormat,
+    onEditar: () -> Unit,
     onRemover: () -> Unit
 ) {
     Card(Modifier.fillMaxWidth()) {
@@ -129,6 +142,9 @@ private fun ExameCard(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f)
                 )
+                TextButton(onClick = onEditar) {
+                    Text("Editar")
+                }
                 TextButton(onClick = onRemover) {
                     Text("Remover")
                 }
@@ -141,9 +157,10 @@ private fun ExameCard(
                 Text("Preparação", style = MaterialTheme.typography.labelLarge)
                 Text(exame.preparacao.orEmpty())
             }
-            if (exame.lembrete) {
+            val avisos = minutosDosAvisos(exame)
+            if (avisos.isNotEmpty()) {
                 Text(
-                    "Lembrete ativo",
+                    "Avisos: " + avisos.sorted().reversed().joinToString(", ") { rotuloAntecedencia(it) + " antes" },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -173,7 +190,7 @@ private fun ExameFormDialog(
             viewModel.limparFormulario()
             onClose()
         },
-        title = { Text("Novo exame") },
+        title = { Text(if (uiState.editandoId != null) "Editar exame" else "Novo exame") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -226,11 +243,28 @@ private fun ExameFormDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Ativar lembrete")
+                    Text("Ativar avisos")
                     Switch(
                         checked = uiState.lembrete,
                         onCheckedChange = { viewModel.updateLembrete(it) }
                     )
+                }
+                if (uiState.lembrete) {
+                    Text("Avisar-me antes do exame:", style = MaterialTheme.typography.labelLarge)
+                    OPCOES_LEMBRETE_EXAME.forEach { minutos ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.alternarAviso(minutos) },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = minutos in uiState.lembretesMinutos,
+                                onCheckedChange = { viewModel.alternarAviso(minutos) }
+                            )
+                            Text(rotuloAntecedencia(minutos) + " antes")
+                        }
+                    }
                 }
                 uiState.error?.let {
                     Text(it, color = MaterialTheme.colorScheme.error)
@@ -240,7 +274,7 @@ private fun ExameFormDialog(
         confirmButton = {
             TextButton(
                 enabled = !uiState.isSaving,
-                onClick = { viewModel.adicionarExame { onClose() } }
+                onClick = { viewModel.guardarExame { onClose() } }
             ) {
                 Text(if (uiState.isSaving) "A guardar…" else "Guardar")
             }
@@ -259,9 +293,9 @@ private fun ExameFormDialog(
         val datePickerState = rememberDatePickerState(
             initialSelectedDateMillis = uiState.dataMillis,
             selectableDates = object : SelectableDates {
-                // Só permite datas de hoje em diante
+                // Só permite datas de hoje em diante (ao editar, permite qualquer data)
                 override fun isSelectableDate(utcTimeMillis: Long): Boolean =
-                    utcTimeMillis >= System.currentTimeMillis() - 86_400_000L
+                    uiState.editandoId != null || utcTimeMillis >= System.currentTimeMillis() - 86_400_000L
             }
         )
         DatePickerDialog(

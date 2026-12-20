@@ -1,17 +1,22 @@
 package pt.upcacare.app.ui.exames
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.Timestamp
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import pt.upcacare.app.models.Exame
+import pt.upcacare.app.models.minutosDosAvisos
 import pt.upcacare.app.repositories.ExameRepository
+import pt.upcacare.app.repositories.LembretesExames
 import pt.upcacare.app.repositories.ResultWrapper
 import java.util.Calendar
+import java.util.Date
 import java.util.TimeZone
 import javax.inject.Inject
 
@@ -20,7 +25,8 @@ data class ExamesViewState(
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val erroLista: String? = null,   // erro ao carregar / remover
-    // formulário de novo exame
+    // formulário de exame (novo ou em edição)
+    val editandoId: String? = null,
     val nome: String = "",
     val local: String = "",
     val preparacao: String = "",
@@ -28,12 +34,14 @@ data class ExamesViewState(
     val hora: Int? = null,
     val minuto: Int? = null,
     val lembrete: Boolean = true,
+    val lembretesMinutos: Set<Long> = setOf(1440L),
     val error: String? = null
 )
 
 @HiltViewModel
 class ExamesViewModel @Inject constructor(
-    private val exameRepository: ExameRepository
+    private val exameRepository: ExameRepository,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ExamesViewState())
@@ -50,11 +58,43 @@ class ExamesViewModel @Inject constructor(
     fun updateHora(hora: Int, minuto: Int) { _uiState.value = _uiState.value.copy(hora = hora, minuto = minuto) }
     fun updateLembrete(value: Boolean) { _uiState.value = _uiState.value.copy(lembrete = value) }
 
+    // Marca ou desmarca uma antecedência de aviso (5 minutos, 1 hora, 1 dia, ...)
+    fun alternarAviso(minutos: Long) {
+        val atuais = _uiState.value.lembretesMinutos
+        _uiState.value = _uiState.value.copy(
+            lembretesMinutos = if (minutos in atuais) atuais - minutos else atuais + minutos
+        )
+    }
+
     fun limparFormulario() {
         _uiState.value = _uiState.value.copy(
+            editandoId = null,
             nome = "", local = "", preparacao = "",
             dataMillis = null, hora = null, minuto = null,
-            lembrete = true, error = null
+            lembrete = true, lembretesMinutos = setOf(1440L), error = null
+        )
+    }
+
+    // Preenche o formulário com os dados de um exame existente (RF21 – editar exame)
+    fun iniciarEdicao(exame: Exame) {
+        val dataHora = Calendar.getInstance().apply { time = exame.dataHora?.toDate() ?: Date() }
+        // O calendário trabalha em UTC: guardamos o dia local como meia-noite UTC
+        val dataUtc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(dataHora.get(Calendar.YEAR), dataHora.get(Calendar.MONTH), dataHora.get(Calendar.DAY_OF_MONTH))
+        }
+        val avisos = minutosDosAvisos(exame)
+        _uiState.value = _uiState.value.copy(
+            editandoId = exame.id,
+            nome = exame.nome.orEmpty(),
+            local = exame.local.orEmpty(),
+            preparacao = exame.preparacao.orEmpty(),
+            dataMillis = dataUtc.timeInMillis,
+            hora = dataHora.get(Calendar.HOUR_OF_DAY),
+            minuto = dataHora.get(Calendar.MINUTE),
+            lembrete = avisos.isNotEmpty(),
+            lembretesMinutos = if (avisos.isEmpty()) setOf(1440L) else avisos.toSet(),
+            error = null
         )
     }
 
@@ -85,7 +125,8 @@ class ExamesViewModel @Inject constructor(
         }.launchIn(viewModelScope)
     }
 
-    fun adicionarExame(onSuccess: () -> Unit) {
+    // Guarda um exame novo ou as alterações de um exame em edição
+    fun guardarExame(onSuccess: () -> Unit) {
         val s = _uiState.value
         if (s.isSaving) return
 
@@ -93,6 +134,7 @@ class ExamesViewModel @Inject constructor(
         val dataMillis = s.dataMillis ?: return setError("escolha a data do exame")
         val hora = s.hora ?: return setError("escolha a hora do exame")
         val minuto = s.minuto ?: return setError("escolha a hora do exame")
+        if (s.lembrete && s.lembretesMinutos.isEmpty()) return setError("escolha pelo menos um aviso")
 
         // O calendário devolve a data em UTC; converte para a data local + hora escolhida
         val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = dataMillis }
@@ -101,21 +143,27 @@ class ExamesViewModel @Inject constructor(
             set(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), utc.get(Calendar.DAY_OF_MONTH), hora, minuto)
         }
 
+        val avisos = if (s.lembrete) s.lembretesMinutos.sorted() else emptyList()
         // Sem id: é o Firestore que o gera ao guardar
         val exame = Exame(
             nome = s.nome.trim(),
             dataHora = Timestamp(local.time),
             local = s.local.trim(),
             preparacao = s.preparacao.trim(),
-            lembrete = s.lembrete
+            lembrete = avisos.isNotEmpty(),
+            lembretesMinutos = avisos
         )
 
-        exameRepository.addExame(exame).onEach { result ->
+        val fluxo = s.editandoId?.let { exameRepository.updateExame(it, exame) }
+            ?: exameRepository.addExame(exame)
+
+        fluxo.onEach { result ->
             when (result) {
                 is ResultWrapper.Loading -> {
                     _uiState.value = _uiState.value.copy(isSaving = true, error = null)
                 }
                 is ResultWrapper.Success -> {
+                    result.data?.let { id -> LembretesExames.agendar(context, id, local.timeInMillis, avisos) }
                     _uiState.value = _uiState.value.copy(isSaving = false)
                     limparFormulario()
                     carregarExames()
@@ -136,7 +184,10 @@ class ExamesViewModel @Inject constructor(
         exameRepository.deleteExame(id).onEach { result ->
             when (result) {
                 is ResultWrapper.Loading -> {}
-                is ResultWrapper.Success -> carregarExames()
+                is ResultWrapper.Success -> {
+                    LembretesExames.cancelar(context, id)
+                    carregarExames()
+                }
                 is ResultWrapper.Error -> {
                     _uiState.value = _uiState.value.copy(
                         erroLista = result.message ?: "Não foi possível remover o exame"

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.tasks.await
+import pt.upcacare.app.models.rotuloAntecedencia
 import java.text.DateFormat
 import java.util.Date
 import javax.inject.Inject
@@ -141,19 +142,34 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
             }
         }
 
-        // --- Exames ---
-        val exames = user.collection("exames").whereEqualTo("lembrete", true).get().await()
+        // --- Exames: cada exame pode ter vários avisos (ex.: 1 dia, 2 horas e 30 minutos antes) ---
+        val exames = user.collection("exames").whereEqualTo("estado", "agendado").get().await()
         for (exame in exames.documents) {
-            if (exame.getString("estado") != "agendado") continue
             val dataHora = exame.getTimestamp("dataHora")?.toDate()?.time ?: continue
-            if (dataHora < agora || dataHora - agora > ANTECEDENCIA_EXAME_MS) continue
-            if (exame.getTimestamp("lembreteEnviadoEm") != null) continue
+            if (dataHora <= agora) continue
+            val lista = (exame.get("lembretesMinutos") as? List<*>)?.mapNotNull { (it as? Number)?.toLong() }
+            val minutos = lista ?: if (exame.getBoolean("lembrete") == true) listOf(1440L) else emptyList()
+            if (minutos.isEmpty()) continue
+            val enviados = ((exame.get("lembretesEnviados") as? List<*>)?.mapNotNull { (it as? Number)?.toLong() }
+                .orEmpty()).toMutableSet()
+            if (lista == null && exame.getTimestamp("lembreteEnviadoEm") != null) enviados.add(1440L)
+
             val nome = exame.getString("nome") ?: "Exame"
             val local = exame.getString("local")?.takeIf { it.isNotBlank() }?.let { " em $it" } ?: ""
             val preparacao = exame.getString("preparacao")?.takeIf { it.isNotBlank() }?.let { " Preparação: $it" } ?: ""
-            val mensagem = "$nome a ${formatoDataHora.format(Date(dataHora))}$local.$preparacao"
-            emitir(context, user.collection("notificacoes"), exame.id.hashCode(), "Exame em breve", mensagem, "exame", exame.id)
-            exame.reference.update("lembreteEnviadoEm", Timestamp.now()).await()
+            for (m in minutos.sorted()) {
+                if (m in enviados) continue
+                val alvo = dataHora - m * 60_000L
+                // Só avisa na altura certa (com tolerância); avisos cuja hora já passou não são enviados.
+                if (agora < alvo || agora - alvo > TOLERANCIA_AVISO_EXAME_MS) continue
+                val mensagem = "$nome daqui a ${rotuloAntecedencia(m)}, a ${formatoDataHora.format(Date(dataHora))}$local.$preparacao"
+                emitir(
+                    context, user.collection("notificacoes"),
+                    (exame.id + "-" + m).hashCode(), "Exame em breve", mensagem, "exame", exame.id
+                )
+                exame.reference.update("lembretesEnviados", FieldValue.arrayUnion(m)).await()
+                enviados.add(m)
+            }
         }
     }
 
@@ -182,6 +198,6 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
     private companion object {
         const val ATRASO_ALERTA_MS = 30L * 60 * 1000
         const val JANELA_TOMAS_MS = 24L * 60 * 60 * 1000
-        const val ANTECEDENCIA_EXAME_MS = 24L * 60 * 60 * 1000
+        const val TOLERANCIA_AVISO_EXAME_MS = 60L * 60 * 1000
     }
 }
