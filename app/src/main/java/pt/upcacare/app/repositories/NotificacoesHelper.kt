@@ -58,6 +58,14 @@ object NotificacoesHelper {
         Build.VERSION.SDK_INT < 34 ||
             context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
+    fun intentAlarme(context: Context, tomaId: String, nome: String, hora: Long, abrirAdiar: Boolean): Intent =
+        Intent(context, pt.upcacare.app.ui.alarme.AlarmeTomaActivity::class.java)
+            .putExtra(EXTRA_TOMA_ID, tomaId)
+            .putExtra(EXTRA_NOME, nome)
+            .putExtra(EXTRA_HORA, hora)
+            .putExtra(EXTRA_ABRIR_ADIAR, abrirAdiar)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
     // Aviso de toma: ecrã inteiro, não se pode dispensar e só tem duas opções (Tomada e Adiar).
     fun mostrarToma(context: Context, tomaId: String, nome: String, hora: Long, titulo: String, texto: String) {
         if (!temPermissao(context)) return
@@ -66,12 +74,7 @@ object NotificacoesHelper {
         fun abrirAlarme(abrirAdiar: Boolean, codigo: Int): PendingIntent = PendingIntent.getActivity(
             context,
             id + codigo,
-            Intent(context, pt.upcacare.app.ui.alarme.AlarmeTomaActivity::class.java)
-                .putExtra(EXTRA_TOMA_ID, tomaId)
-                .putExtra(EXTRA_NOME, nome)
-                .putExtra(EXTRA_HORA, hora)
-                .putExtra(EXTRA_ABRIR_ADIAR, abrirAdiar)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            intentAlarme(context, tomaId, nome, hora, abrirAdiar),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 

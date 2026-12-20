@@ -154,9 +154,13 @@ class MainActivity : ComponentActivity() {
                             ) { }
                             // Android 14+: permissão para os avisos de toma aparecerem em ecrã inteiro
                             var pedirEcraInteiro by remember { mutableStateOf(false) }
+                            // Permissão "aparecer sobre outras aplicações": o aviso abre como um despertador, mesmo com o telemóvel em uso
+                            var pedirSobrepor by remember { mutableStateOf(false) }
                             LaunchedEffect(Unit) {
                                 if (!NotificacoesHelper.podeUsarEcraInteiro(this@MainActivity)) {
                                     pedirEcraInteiro = true
+                                } else if (!Settings.canDrawOverlays(this@MainActivity)) {
+                                    pedirSobrepor = true
                                 }
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                     !NotificacoesHelper.temPermissao(this@MainActivity)
@@ -166,7 +170,10 @@ class MainActivity : ComponentActivity() {
                             }
                             if (pedirEcraInteiro) {
                                 AlertDialog(
-                                    onDismissRequest = { pedirEcraInteiro = false },
+                                    onDismissRequest = {
+                                        pedirEcraInteiro = false
+                                        pedirSobrepor = !Settings.canDrawOverlays(this@MainActivity)
+                                    },
                                     title = { Text("Avisos em ecrã inteiro") },
                                     text = {
                                         Text("Para o aviso do medicamento aparecer em ecrã inteiro, mesmo com o telemóvel bloqueado, permita \"Notificações em ecrã inteiro\" nas definições da aplicação.")
@@ -174,6 +181,7 @@ class MainActivity : ComponentActivity() {
                                     confirmButton = {
                                         Button(onClick = {
                                             pedirEcraInteiro = false
+                                            pedirSobrepor = !Settings.canDrawOverlays(this@MainActivity)
                                             if (Build.VERSION.SDK_INT >= 34) {
                                                 startActivity(
                                                     Intent(
@@ -185,7 +193,33 @@ class MainActivity : ComponentActivity() {
                                         }) { Text("Abrir definições") }
                                     },
                                     dismissButton = {
-                                        TextButton(onClick = { pedirEcraInteiro = false }) { Text("Agora não") }
+                                        TextButton(onClick = {
+                                            pedirEcraInteiro = false
+                                            pedirSobrepor = !Settings.canDrawOverlays(this@MainActivity)
+                                        }) { Text("Agora não") }
+                                    }
+                                )
+                            }
+                            if (pedirSobrepor) {
+                                AlertDialog(
+                                    onDismissRequest = { pedirSobrepor = false },
+                                    title = { Text("Aviso como despertador") },
+                                    text = {
+                                        Text("Para o aviso do medicamento abrir sozinho, como um despertador, mesmo quando está a usar o telemóvel, permita \"Aparecer sobre outras aplicações\" à UpcaCare.")
+                                    },
+                                    confirmButton = {
+                                        Button(onClick = {
+                                            pedirSobrepor = false
+                                            startActivity(
+                                                Intent(
+                                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                    Uri.parse("package:$packageName")
+                                                )
+                                            )
+                                        }) { Text("Abrir definições") }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { pedirSobrepor = false }) { Text("Agora não") }
                                     }
                                 )
                             }

@@ -1,0 +1,109 @@
+package pt.upcacare.app.repositories
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import pt.upcacare.app.MainActivity
+
+/**
+ * Alarmes exatos das tomas, como num despertador. Cada toma pendente das próximas 72 horas tem um alarme
+ * no AlarmManager (setAlarmClock), que o Android dispara à hora certa mesmo com a aplicação fechada.
+ * Quando há alterações nas tomas (nova toma, toma confirmada, toma adiada, medicamento editado ou excluído)
+ * os alarmes são sincronizados; depois de reiniciar o telemóvel são agendados outra vez.
+ */
+object AlarmesTomas {
+    private const val PREFS = "alarmes_tomas"
+    private const val CHAVE = "agendados"
+    private const val ACAO = "pt.upcacare.app.ALARME_TOMA"
+    private const val JANELA_MS = 72L * 60 * 60 * 1000
+    private const val MAXIMO = 100
+
+    private var iniciado = false
+    private var listener: ListenerRegistration? = null
+
+    // Chamado uma vez quando a aplicação arranca; acompanha o início e o fim de sessão.
+    @Synchronized
+    fun iniciar(context: Context) {
+        if (iniciado) return
+        iniciado = true
+        val app = context.applicationContext
+        FirebaseAuth.getInstance().addAuthStateListener { auth ->
+            listener?.remove()
+            listener = null
+            val uid = auth.currentUser?.uid
+            if (uid == null) {
+                cancelarTodos(app)
+            } else {
+                listener = FirebaseFirestore.getInstance().collection("users").document(uid)
+                    .collection("tomas").whereEqualTo("estado", "pendente")
+                    .addSnapshotListener { snapshot, erro ->
+                        if (erro == null && snapshot != null) aplicar(app, snapshot.documents)
+                    }
+            }
+        }
+    }
+
+    private fun intentDoAlarme(context: Context, tomaId: String): Intent =
+        Intent(context, AlarmeTomaReceiver::class.java)
+            .setAction(ACAO)
+            .setData(Uri.parse("upcacare://toma/$tomaId"))
+
+    private fun agendarUma(context: Context, tomaId: String, nome: String, hora: Long, quando: Long) {
+        val gestor = context.getSystemService(AlarmManager::class.java)
+        val operacao = PendingIntent.getBroadcast(
+            context, 0,
+            intentDoAlarme(context, tomaId)
+                .putExtra(NotificacoesHelper.EXTRA_TOMA_ID, tomaId)
+                .putExtra(NotificacoesHelper.EXTRA_NOME, nome)
+                .putExtra(NotificacoesHelper.EXTRA_HORA, hora),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val abrirApp = PendingIntent.getActivity(
+            context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        gestor.setAlarmClock(AlarmManager.AlarmClockInfo(quando, abrirApp), operacao)
+    }
+
+    private fun cancelarUma(context: Context, tomaId: String) {
+        val operacao = PendingIntent.getBroadcast(
+            context, 0, intentDoAlarme(context, tomaId),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
+        )
+        if (operacao != null) {
+            context.getSystemService(AlarmManager::class.java).cancel(operacao)
+            operacao.cancel()
+        }
+    }
+
+    private fun cancelarTodos(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.getStringSet(CHAVE, emptySet()).orEmpty().forEach { cancelarUma(context, it) }
+        prefs.edit().remove(CHAVE).apply()
+    }
+
+    // Alinha os alarmes com as tomas pendentes: agenda as novas e cancela as que já não fazem sentido.
+    @Synchronized
+    private fun aplicar(context: Context, tomas: List<DocumentSnapshot>) {
+        val agora = System.currentTimeMillis()
+        val novos = tomas.mapNotNull { toma ->
+            val prevista = toma.getTimestamp("dataHoraPrevista")?.toDate()?.time ?: return@mapNotNull null
+            // Uma toma adiada toca quando o adiamento termina
+            val quando = toma.getTimestamp("adiadaAte")?.toDate()?.time ?: prevista
+            if (quando <= agora || quando > agora + JANELA_MS) return@mapNotNull null
+            Triple(toma.id, toma.getString("medicamentoNome") ?: "medicamento", prevista to quando)
+        }.sortedBy { it.third.second }.take(MAXIMO)
+
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val anteriores = prefs.getStringSet(CHAVE, emptySet()).orEmpty()
+        val ids = novos.map { it.first }.toSet()
+        (anteriores - ids).forEach { cancelarUma(context, it) }
+        novos.forEach { (id, nome, tempos) -> agendarUma(context, id, nome, tempos.first, tempos.second) }
+        prefs.edit().putStringSet(CHAVE, ids).apply()
+    }
+}

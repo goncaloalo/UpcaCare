@@ -70,15 +70,35 @@ object TomaAcoes {
             )
         ).await()
         NotificationManagerCompat.from(context).cancel(idNotificacao(tomaId))
-        // Volta a avisar quando o adiamento terminar
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            "adiar-toma-$tomaId",
-            ExistingWorkPolicy.REPLACE,
-            OneTimeWorkRequestBuilder<NotificacoesWorker>()
-                .setInitialDelay(minutos.toLong(), TimeUnit.MINUTES)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .build()
-        )
+        // O alarme à hora do fim do adiamento é reagendado pelo AlarmesTomas (lê adiadaAte)
         AuditoriaRepository(db).registar(uid, "toma adiada $minutos min", "tomas", tomaId)
+    }
+
+    // Chamado quando o alarme dispara: marca a toma como avisada e guarda o aviso no histórico (RF23).
+    suspend fun registarAviso(tomaId: String, nome: String, mensagem: String) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        val user = FirebaseFirestore.getInstance().collection("users").document(uid)
+        val ref = user.collection("tomas").document(tomaId)
+        val doc = ref.get().await()
+        if (!doc.exists() || doc.getString("estado") != "pendente") return
+        val estavaAdiada = doc.getTimestamp("adiadaAte") != null
+        // Se já foi avisada por outra via (verificação periódica), não duplica
+        if (!estavaAdiada && doc.getTimestamp("notificadaEm") != null) return
+        val campos = mutableMapOf<String, Any>(
+            "notificadaEm" to Timestamp.now(),
+            "adiadaAte" to FieldValue.delete()
+        )
+        if (estavaAdiada) campos["alertaEm"] = Timestamp.now()
+        ref.update(campos).await()
+        user.collection("notificacoes").add(
+            mapOf(
+                "mensagem" to mensagem,
+                "tipo" to "toma",
+                "referenciaId" to tomaId,
+                "dataCriacao" to FieldValue.serverTimestamp(),
+                "dataLeitura" to null,
+                "estado" to "nao_lida"
+            )
+        ).await()
     }
 }

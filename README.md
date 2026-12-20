@@ -13,7 +13,7 @@ Kotlin, Jetpack Compose (Material 3), MVVM com Hilt, Navigation Compose, Firebas
 - Exames: registo, edição e remoção, com vários avisos à escolha (5, 10, 15 e 30 minutos, 1, 2 e 3 horas, 1 e 2 dias e 1 semana antes).
 - Página inicial com o resumo do dia (tomas, próximos exames e alertas) e barra de navegação inferior (Início, Medicamentos, Calendário, Exames e Perfil).
 - Calendário mensal com as tomas e os exames, com filtro: todos, só medicamentos ou só exames.
-- Aviso de toma em ecrã inteiro, pensado para idosos: letras grandes, não se pode dispensar e só tem duas opções, TOMADA ou ADIAR (5, 10, 15, 30 minutos ou 1 hora). Aparece por cima do ecrã de bloqueio; no Android 14+ é preciso permitir "Notificações em ecrã inteiro" nas definições da aplicação.
+- Aviso de toma em ecrã inteiro, pensado para idosos: letras grandes, não se pode dispensar e só tem duas opções, TOMADA ou ADIAR (5, 10, 15, 30 minutos ou 1 hora). Toca à hora exata como um despertador (alarmes do Android, mesmo com a aplicação fechada ou o telemóvel reiniciado) e aparece por cima do ecrã de bloqueio; no Android 14+ é preciso permitir "Notificações em ecrã inteiro" e, para abrir mesmo com o telemóvel em uso, "Aparecer sobre outras aplicações".
 - Notificações Android: hora da toma, alerta de toma pendente (30 minutos depois) e avisos de exame nas antecedências escolhidas. Cada aviso de exame é agendado com o WorkManager, e uma verificação periódica de 15 em 15 minutos serve de reforço.
 - Alertas e lembretes: histórico de notificações e preferências (notificações ativas e alertas de toma pendente).
 
