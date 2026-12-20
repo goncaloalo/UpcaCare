@@ -15,6 +15,11 @@ import pt.upcacare.app.MainActivity
 
 object NotificacoesHelper {
     private const val CANAL_ID = "upcacare-lembretes"
+    private const val CANAL_TOMAS_ID = "upcacare-tomas"
+    const val EXTRA_TOMA_ID = "toma_id"
+    const val EXTRA_NOME = "toma_nome"
+    const val EXTRA_HORA = "toma_hora"
+    const val EXTRA_ABRIR_ADIAR = "abrir_adiar"
 
     fun criarCanal(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -23,7 +28,81 @@ object NotificacoesHelper {
                 "Lembretes e alertas",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply { description = "Lembretes de tomas, alertas de toma pendente e exames" }
-            context.getSystemService(NotificationManager::class.java).createNotificationChannel(canal)
+            val gestor = context.getSystemService(NotificationManager::class.java)
+            gestor.createNotificationChannel(canal)
+            gestor.createNotificationChannel(
+                NotificationChannel(
+                    CANAL_TOMAS_ID,
+                    "Avisos de toma (ecrã inteiro)",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Aviso grande para tomar o medicamento, com as opções Tomada e Adiar"
+                    enableVibration(true)
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                }
+            )
+        }
+    }
+
+    // Remove avisos de toma que já não estão pendentes (confirmada na app, medicamento excluído, etc.)
+    fun limparTomasResolvidas(context: Context, idsPendentes: Set<Int>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val gestor = context.getSystemService(NotificationManager::class.java)
+        gestor.activeNotifications
+            .filter { it.notification.channelId == CANAL_TOMAS_ID && it.id !in idsPendentes }
+            .forEach { gestor.cancel(it.id) }
+    }
+
+    // Android 14+: a permissão de ecrã inteiro pode ter de ser dada nas definições da aplicação.
+    fun podeUsarEcraInteiro(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 34 ||
+            context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+
+    fun intentAlarme(context: Context, tomaId: String, nome: String, hora: Long, abrirAdiar: Boolean): Intent =
+        Intent(context, pt.upcacare.app.ui.alarme.AlarmeTomaActivity::class.java)
+            .putExtra(EXTRA_TOMA_ID, tomaId)
+            .putExtra(EXTRA_NOME, nome)
+            .putExtra(EXTRA_HORA, hora)
+            .putExtra(EXTRA_ABRIR_ADIAR, abrirAdiar)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+    // Aviso de toma: ecrã inteiro, não se pode dispensar e só tem duas opções (Tomada e Adiar).
+    fun mostrarToma(context: Context, tomaId: String, nome: String, hora: Long, titulo: String, texto: String) {
+        if (!temPermissao(context)) return
+        val id = TomaAcoes.idNotificacao(tomaId)
+
+        fun abrirAlarme(abrirAdiar: Boolean, codigo: Int): PendingIntent = PendingIntent.getActivity(
+            context,
+            id + codigo,
+            intentAlarme(context, tomaId, nome, hora, abrirAdiar),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val tomada = PendingIntent.getBroadcast(
+            context,
+            id,
+            Intent(context, AcaoTomaReceiver::class.java).putExtra(EXTRA_TOMA_ID, tomaId),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val notificacao = NotificationCompat.Builder(context, CANAL_TOMAS_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(titulo)
+            .setContentText(texto)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(texto))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)          // não desaparece ao deslizar
+            .setAutoCancel(false)
+            .setFullScreenIntent(abrirAlarme(false, 1), true)
+            .setContentIntent(abrirAlarme(false, 2))
+            .addAction(0, "TOMADA", tomada)
+            .addAction(0, "ADIAR", abrirAlarme(true, 3))
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(id, notificacao)
+        } catch (_: SecurityException) {
         }
     }
 

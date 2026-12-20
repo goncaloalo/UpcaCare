@@ -1,14 +1,18 @@
 package pt.upcacare.app.ui.medicamentos
 
+import android.content.Context
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.ViewModel
 import com.google.firebase.auth.FirebaseAuth
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
 import pt.upcacare.app.repositories.InfomedSugestoes
 import pt.upcacare.app.repositories.Medicamento
 import pt.upcacare.app.repositories.MedicamentosRepository
 import pt.upcacare.app.repositories.RegistoMedicamentos
+import pt.upcacare.app.repositories.TomaAcoes
 import java.util.Date
 import javax.inject.Inject
 
@@ -16,7 +20,8 @@ import javax.inject.Inject
 class MedicamentosViewModel @Inject constructor(
     private val repositorio: MedicamentosRepository,
     private val infomedSugestoes: InfomedSugestoes,
-    private val auth: FirebaseAuth
+    private val auth: FirebaseAuth,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
     private val utenteId = auth.currentUser?.uid
     val temSessao = utenteId != null
@@ -79,6 +84,8 @@ class MedicamentosViewModel @Inject constructor(
         realizada: Boolean = true
     ) {
         repositorio.registarToma(sessaoAtual(), medicamento, tomaPendenteId, dataHoraRealizada, realizada)
+        // Se havia aviso em ecrã inteiro para esta toma, deixa de fazer sentido
+        tomaPendenteId?.let { NotificationManagerCompat.from(context).cancel(TomaAcoes.idNotificacao(it)) }
     }
 
     suspend fun excluir(medicamento: Medicamento) {

@@ -2,6 +2,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Permite ao aviso de toma abrir por cima de outras aplicações, como um despertador -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application android:name=".UpcaCareApp" android:label="UpcaCare" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true"  android:windowSoftInputMode="adjustResize">
@@ -10,5 +14,25 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Aviso de toma em ecrã inteiro (aparece por cima do ecrã de bloqueio) -->
+        <activity
+            android:name=".ui.alarme.AlarmeTomaActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+
+        <receiver android:name=".repositories.AcaoTomaReceiver" android:exported="false" />
+        <!-- Disparado pelo AlarmManager à hora exata de cada toma -->
+        <receiver android:name=".repositories.AlarmeTomaReceiver" android:exported="false" />
+        <!-- Depois de reiniciar o telemóvel, a aplicação volta a agendar os alarmes -->
+        <receiver android:name=".repositories.BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
