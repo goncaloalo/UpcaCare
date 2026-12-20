@@ -10,7 +10,8 @@ import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 
 class LoginRepository @Inject constructor(
-    private val auth: FirebaseAuth
+    private val auth: FirebaseAuth,
+    private val auditoria: AuditoriaRepository
 ) {
 
     // UC02 – Iniciar sessão
@@ -22,6 +23,7 @@ class LoginRepository @Inject constructor(
             val authResult = auth.signInWithEmailAndPassword(email, password).await()
             val user = authResult.user
             if (user != null) {
+                auditoria.registar(user.uid, "login", "users", user.uid)
                 emit(ResultWrapper.Success(user))
             } else {
                 emit(ResultWrapper.Error("User is null"))

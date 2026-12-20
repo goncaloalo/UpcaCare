@@ -25,6 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -62,6 +63,7 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
 
     var selecionadoId by rememberSaveable { mutableStateOf<String?>(null) }
     var excluirId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editarId by rememberSaveable { mutableStateOf<String?>(null) }
     var aRegistarIndependente by rememberSaveable { mutableStateOf(false) }
     var dataHoraIndependenteMillis by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
     var tomaPendenteId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -113,6 +115,32 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
                 )
             }
         }
+    }
+
+    val medicamentoParaEditar = lista.firstOrNull { it.id == editarId }
+    if (medicamentoParaEditar != null) {
+        DialogEditarMedicamento(
+            medicamento = medicamentoParaEditar,
+            aGuardar = aGuardar,
+            onCancelar = { editarId = null },
+            onConfirmar = { nome, principioAtivo, dosagem, frequencia, horarios ->
+                aGuardar = true
+                erro = null
+                scope.launch {
+                    try {
+                        viewModel.editar(medicamentoParaEditar, nome, principioAtivo, dosagem, frequencia, horarios)
+                        editarId = null
+                    } catch (cancelamento: CancellationException) {
+                        throw cancelamento
+                    } catch (e: Exception) {
+                        erro = "Não foi possível editar o medicamento: ${e.localizedMessage ?: "tente novamente."}"
+                        editarId = null
+                    } finally {
+                        aGuardar = false
+                    }
+                }
+            }
+        )
     }
 
     val medicamentoSelecionado = lista.firstOrNull { it.id == selecionadoId }
@@ -324,11 +352,19 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
                 }
             },
             dismissButton = {
-                TextButton(
-                    enabled = !aGuardar && viewModel.temSessao,
-                    onClick = { excluirId = medicamentoSelecionado.id }
-                ) {
-                    Text("Excluir", color = MaterialTheme.colorScheme.error)
+                Row {
+                    if (medicamentoSelecionado.ativo) {
+                        TextButton(
+                            enabled = !aGuardar && viewModel.temSessao,
+                            onClick = { editarId = medicamentoSelecionado.id }
+                        ) { Text("Editar") }
+                    }
+                    TextButton(
+                        enabled = !aGuardar && viewModel.temSessao,
+                        onClick = { excluirId = medicamentoSelecionado.id }
+                    ) {
+                        Text("Excluir", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         )
@@ -459,4 +495,65 @@ private fun DialogTomaIndependente(
             }
         )
     }
+}
+
+
+private val FORMATO_HORARIO = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
+
+// RF13 – editar medicamento (nome, princípio ativo, dosagem, frequência e horários).
+@Composable
+private fun DialogEditarMedicamento(
+    medicamento: Medicamento,
+    aGuardar: Boolean,
+    onCancelar: () -> Unit,
+    onConfirmar: (String, String, String, String, List<String>) -> Unit
+) {
+    var nome by rememberSaveable(medicamento.id) { mutableStateOf(medicamento.nome) }
+    var principioAtivo by rememberSaveable(medicamento.id) { mutableStateOf(medicamento.principioAtivo) }
+    var dosagem by rememberSaveable(medicamento.id) { mutableStateOf(medicamento.dosagem) }
+    var frequencia by rememberSaveable(medicamento.id) { mutableStateOf(medicamento.frequencia) }
+    var horariosTexto by rememberSaveable(medicamento.id) { mutableStateOf(medicamento.horarios.joinToString(", ")) }
+
+    val horarios = horariosTexto.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    val horariosValidos = horarios.all { FORMATO_HORARIO.matches(it) }
+
+    AlertDialog(
+        onDismissRequest = { if (!aGuardar) onCancelar() },
+        title = { Text("Editar medicamento") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = nome, onValueChange = { nome = it }, label = { Text("Nome") }, singleLine = true)
+                OutlinedTextField(value = principioAtivo, onValueChange = { principioAtivo = it }, label = { Text("Princípio ativo") }, singleLine = true)
+                OutlinedTextField(value = dosagem, onValueChange = { dosagem = it }, label = { Text("Dosagem") }, singleLine = true)
+                OutlinedTextField(value = frequencia, onValueChange = { frequencia = it }, label = { Text("Frequência") }, singleLine = true)
+                OutlinedTextField(
+                    value = horariosTexto,
+                    onValueChange = { horariosTexto = it },
+                    label = { Text("Horários (ex.: 08:00, 20:00)") },
+                    isError = !horariosValidos,
+                    singleLine = true
+                )
+                if (!horariosValidos) {
+                    Text(
+                        "Use o formato HH:mm, separado por vírgulas.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Text(
+                    "As tomas futuras ainda pendentes serão geradas de novo com os novos horários.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !aGuardar && nome.isNotBlank() && horarios.isNotEmpty() && horariosValidos,
+                onClick = { onConfirmar(nome, principioAtivo, dosagem, frequencia, horarios.distinct().sorted()) }
+            ) { Text("Guardar") }
+        },
+        dismissButton = {
+            TextButton(enabled = !aGuardar, onClick = onCancelar) { Text("Cancelar") }
+        }
+    )
 }

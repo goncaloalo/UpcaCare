@@ -2,6 +2,12 @@ package pt.upcacare.app
 
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
+import pt.upcacare.app.repositories.NotificacoesHelper
 
 @HiltAndroidApp
-class UpcaCareApp : Application()
+class UpcaCareApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        NotificacoesHelper.criarCanal(this)
+    }
+}

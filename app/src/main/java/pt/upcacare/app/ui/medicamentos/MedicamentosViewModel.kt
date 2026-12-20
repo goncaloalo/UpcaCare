@@ -49,6 +49,29 @@ class MedicamentosViewModel @Inject constructor(
         )
     }
 
+    suspend fun procurarDuplicado(nome: String, principioAtivo: String): Medicamento? =
+        repositorio.procurarDuplicado(sessaoAtual(), nome.trim(), principioAtivo.trim())
+
+    suspend fun editar(
+        medicamento: Medicamento,
+        nome: String,
+        principioAtivo: String,
+        dosagem: String,
+        frequencia: String,
+        horarios: List<String>
+    ) {
+        require(nome.isNotBlank())
+        repositorio.editar(
+            uid = sessaoAtual(),
+            medicamentoId = medicamento.id,
+            nome = nome.trim(),
+            principioAtivo = principioAtivo.trim(),
+            dosagem = dosagem.trim(),
+            frequencia = frequencia.trim(),
+            horarios = horarios.map { it.trim() }.filter { it.isNotBlank() }
+        )
+    }
+
     suspend fun registarToma(
         medicamento: Medicamento,
         tomaPendenteId: String?,
