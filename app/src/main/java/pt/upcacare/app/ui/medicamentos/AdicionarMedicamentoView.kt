@@ -388,6 +388,12 @@ fun AdicionarMedicamentoView(
             onClick = { guardar(false) }
         ) { Text("Guardar medicamento") }
 
+        if (aConsultarEan) {
+            TextButton(onClick = { uriHandler.openUri("https://myhealthbox.eu") }) {
+                Text("Pesquisa EAN — powered by myHealthbox", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
         OutlinedButton(
             enabled = !aLer && !aGuardar,
             modifier = Modifier.fillMaxWidth(),
@@ -447,14 +453,6 @@ fun AdicionarMedicamentoView(
                 }
             }
         ) { Text(if (aConsultarEan) "A identificar medicamento..." else "Ler código da embalagem") }
-
-        Text(
-            "Centre o código quadrado Data Matrix ou o código de barras na câmara.",
-            style = MaterialTheme.typography.bodySmall
-        )
-        TextButton(onClick = { uriHandler.openUri("https://myhealthbox.eu") }) {
-            Text("Pesquisa EAN — powered by myHealthbox", style = MaterialTheme.typography.bodySmall)
-        }
 
         TextButton(
             enabled = !aLer && !aGuardar,
