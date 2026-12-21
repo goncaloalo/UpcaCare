@@ -351,6 +351,9 @@ class MainActivity : ComponentActivity() {
                                 onConsultarInfomed = { registo ->
                                     navController.navigate(if (registo == null) "infomed" else "infomed?registo=$registo")
                                 },
+                                onConsultarInfomedPorNome = { nome ->
+                                    navController.navigate("infomed?nome=${Uri.encode(nome)}")
+                                },
                                 onGuardado = {
                                     AtualizarTomasWorker.agendar(this@MainActivity)
                                     navController.popBackStack()
@@ -359,17 +362,25 @@ class MainActivity : ComponentActivity() {
                         }
                         composable(
                             route = Screen.Infomed.route,
-                            arguments = listOf(navArgument("registo") {
-                                type = NavType.StringType
-                                nullable = true
-                                defaultValue = null
-                            })
+                            arguments = listOf(
+                                navArgument("registo") {
+                                    type = NavType.StringType
+                                    nullable = true
+                                    defaultValue = null
+                                },
+                                navArgument("nome") {
+                                    type = NavType.StringType
+                                    nullable = true
+                                    defaultValue = null
+                                }
+                            )
                         ) { entrada ->
                             isBaseScreen = false
                             title = "Consultar INFOMED"
                             topBarActions = {}
                             InfomedView(
                                 registo = entrada.arguments?.getString("registo"),
+                                nomePesquisa = entrada.arguments?.getString("nome"),
                                 onUsarMedicamento = { nome, dosagem, principioAtivo ->
                                     navController.previousBackStackEntry?.savedStateHandle
                                         ?.set(RESULTADO_INFOMED, arrayListOf(nome, dosagem, principioAtivo))
@@ -419,7 +430,7 @@ sealed class Screen(val route: String) {
     object Exames : Screen("exames")
     object Medicamentos : Screen("medicamentos")
     object AdicionarMedicamento : Screen("adicionar-medicamento")
-    object Infomed : Screen("infomed?registo={registo}")
+    object Infomed : Screen("infomed?registo={registo}&nome={nome}")
     object Profile : Screen("profile")
     object Alertas : Screen("alertas")
     object Calendario : Screen("calendario")

@@ -19,10 +19,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,7 +51,22 @@ private const val PESQUISA_PATH = "/INFOMED-fo/pesquisa-avancada.xhtml"
 private const val DETALHES_PATH = "/INFOMED-fo/detalhes-medicamento.xhtml"
 private const val PESQUISA_URL = "https://extranet.infarmed.pt$PESQUISA_PATH"
 
-private suspend fun WebView.lerResultadoInfomed(registo: String): String =
+private data class ApresentacaoInfomed(
+    val nome: String,
+    val dosagem: String,
+    val principioAtivo: String,
+    val forma: String
+) {
+    val valida: Boolean
+        get() = nome.length in 1..160 && dosagem.length in 1..120 &&
+            principioAtivo.length in 1..160 && forma.length <= 160
+}
+
+private suspend fun WebView.lerResultadoInfomed(
+    campoId: String,
+    termo: String,
+    porNome: Boolean
+): String =
     suspendCancellableCoroutine { continuation ->
         evaluateJavascript(
             """
@@ -56,30 +75,54 @@ private suspend fun WebView.lerResultadoInfomed(registo: String): String =
                     location.pathname.split(';')[0] !== '/INFOMED-fo/pesquisa-avancada.xhtml') return null;
                 const busca = window.__upcaCareBusca;
                 const corpo = document.getElementById('mainForm:dt-medicamentos_data');
-                const campo = document.getElementById('mainForm:numero-registro');
-                // A pesquisa é AJAX: aguarda a substituição da tabela submetida para este registo.
-                if (!busca || busca.registo !== '$registo' || !corpo ||
-                    corpo === busca.corpoAnterior || campo?.value !== '$registo') return null;
+                const campo = document.getElementById(${JSONObject.quote(campoId)});
+                const termo = ${JSONObject.quote(termo)};
+                const porNome = $porNome;
+                // A pesquisa é AJAX: aguarda a tabela correspondente ao termo submetido.
+                if (!busca || busca.termo !== termo || busca.campoId !== campo?.id || !corpo ||
+                    corpo === busca.corpoAnterior || campo?.value !== termo) return null;
                 const pagina = document.getElementById('mainForm:dt-medicamentos_paginator_bottom');
                 const contagem = pagina?.querySelector('.ui-paginator-current')?.textContent || '';
-                const total = contagem.match(/total de\s+(\d+)\s+registos?/i);
-                if (!total) return null;
-                if (total[1] !== '1') return { estado: 'semCorrespondencia' };
+                const totalTexto = contagem.match(/total de\s+(\d+)\s+registos?/i);
+                if (!totalTexto) return null;
+                const total = Number(totalTexto[1]);
+                if (!total || (!porNome && total !== 1)) return { estado: 'semCorrespondencia' };
 
-                const linhas = corpo.querySelectorAll('tr[data-ri]');
-                if (linhas.length !== 1) return null;
-                const linha = linhas[0];
+                const linhas = Array.from(corpo.querySelectorAll('tr[data-ri]'));
+                if (linhas.length !== total) {
+                    const tamanho = pagina?.querySelector('select.ui-paginator-rpp-options');
+                    if (!porNome || total > 100 || !tamanho) return { estado: 'semCorrespondencia' };
+                    if (!busca.expandiuPagina) {
+                        busca.expandiuPagina = true;
+                        busca.corpoAnterior = corpo;
+                        tamanho.value = '100';
+                        tamanho.dispatchEvent(new Event('change', {bubbles: true}));
+                    }
+                    return null;
+                }
+
                 const tabela = document.getElementById('mainForm:dt-medicamentos');
                 const cabecalhos = Array.from(tabela?.querySelectorAll('thead th') || []);
-                const valor = sufixo => {
-                    const indice = cabecalhos.findIndex(cabecalho => cabecalho.id.endsWith(sufixo));
-                    return linha.cells[indice]?.textContent.trim() || '';
-                };
-                const nome = linha.querySelector('a[id$=":linkNome"]')?.textContent.trim();
-                const principioAtivo = valor(':dciMedSort');
-                const dosagem = valor(':dosSort');
-                if (!nome || !principioAtivo || !dosagem) return null;
-                return { estado: 'encontrado', nome, dosagem, principioAtivo };
+                const normalizar = texto => texto.normalize('NFD')
+                    .replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+                const medicamentos = [];
+                for (const linha of linhas) {
+                    const nome = linha.querySelector('a[id$=":linkNome"]')?.textContent.trim() || '';
+                    if (!nome) return null;
+                    if (porNome && normalizar(nome) !== normalizar(termo)) continue;
+                    const valor = sufixo => {
+                        const indice = cabecalhos.findIndex(cabecalho => cabecalho.id.endsWith(sufixo));
+                        return linha.cells[indice]?.textContent.trim() || '';
+                    };
+                    const principioAtivo = valor(':dciMedSort');
+                    const dosagem = valor(':dosSort');
+                    const forma = valor(':ffSort');
+                    if (!principioAtivo || !dosagem) return null;
+                    medicamentos.push({ nome, dosagem, principioAtivo, forma });
+                }
+
+                if (!medicamentos.length) return { estado: 'semCorrespondencia' };
+                return { estado: 'encontrado', medicamentos };
             })()
             """.trimIndent()
         ) { resposta ->
@@ -98,6 +141,7 @@ private fun paginaInfomed(url: String): String? {
 @Composable
 fun InfomedView(
     registo: String?,
+    nomePesquisa: String? = null,
     onUsarMedicamento: (String, String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -108,22 +152,27 @@ fun InfomedView(
     var loadFailed by remember { mutableStateOf(false) }
 
     val numeroRegisto = registo?.takeIf { it.matches(Regex("[0-9]{7}")) }
-    val destino = if (numeroRegisto == null) INFOMED_URL else PESQUISA_URL
-    var pendente by remember(numeroRegisto) { mutableStateOf(numeroRegisto) }
+    val nomeSelecionado = nomePesquisa?.trim()?.takeIf { it.length in 1..160 }
+    val termoPesquisa = numeroRegisto ?: nomeSelecionado
+    val porNome = numeroRegisto == null && nomeSelecionado != null
+    val campoPesquisa = if (porNome) "mainForm:medicamento_input" else "mainForm:numero-registro"
+    val destino = if (termoPesquisa == null) INFOMED_URL else PESQUISA_URL
+    var pendente by remember(termoPesquisa) { mutableStateOf(termoPesquisa) }
     var consultaManual by remember { mutableStateOf(false) }
-    var importacaoAutomatica by remember(numeroRegisto) { mutableStateOf(numeroRegisto != null) }
-    var pesquisaSubmetida by remember(numeroRegisto) { mutableStateOf(false) }
+    var importacaoAutomatica by remember(termoPesquisa) { mutableStateOf(termoPesquisa != null) }
+    var pesquisaSubmetida by remember(termoPesquisa) { mutableStateOf(false) }
+    var apresentacoes by remember(termoPesquisa) { mutableStateOf<List<ApresentacaoInfomed>>(emptyList()) }
 
-    LaunchedEffect(webView, numeroRegisto, importacaoAutomatica) {
+    LaunchedEffect(webView, termoPesquisa, importacaoAutomatica) {
         val view = webView ?: return@LaunchedEffect
-        val numero = numeroRegisto ?: return@LaunchedEffect
+        val termo = termoPesquisa ?: return@LaunchedEffect
         if (!importacaoAutomatica) return@LaunchedEffect
 
         repeat(80) {
             delay(250)
             if (webView !== view || loadFailed) return@LaunchedEffect
             if (!pesquisaSubmetida) return@repeat
-            val resposta = view.lerResultadoInfomed(numero)
+            val resposta = view.lerResultadoInfomed(campoPesquisa, termo, porNome)
             val dados = runCatching { JSONObject(resposta) }.getOrNull()
             if (dados?.optString("estado") == "semCorrespondencia") {
                 importacaoAutomatica = false
@@ -131,13 +180,31 @@ fun InfomedView(
                 return@LaunchedEffect
             }
             if (dados?.optString("estado") == "encontrado") {
-                val nome = dados.optString("nome")
-                val dosagem = dados.optString("dosagem")
-                val principioAtivo = dados.optString("principioAtivo")
-                if (nome.length in 1..160 && dosagem.length in 1..120 &&
-                    principioAtivo.length in 1..160) {
+                val medicamentos = dados.optJSONArray("medicamentos") ?: return@repeat
+                val opcoes = (0 until medicamentos.length()).mapNotNull { indice ->
+                    medicamentos.optJSONObject(indice)?.let {
+                        ApresentacaoInfomed(
+                            nome = it.optString("nome"),
+                            dosagem = it.optString("dosagem"),
+                            principioAtivo = it.optString("principioAtivo"),
+                            forma = it.optString("forma")
+                        )
+                    }
+                }
+                if (opcoes.isEmpty() || opcoes.size != medicamentos.length() ||
+                    opcoes.any { !it.valida }) return@repeat
+                val distintas = opcoes.distinctBy {
+                    listOf(it.nome.lowercase(), it.dosagem, it.principioAtivo, it.forma)
+                }
+                val unica = distintas.singleOrNull()
+                if (unica != null) {
                     importacaoAutomatica = false
-                    onUsarMedicamento(nome, dosagem, principioAtivo)
+                    onUsarMedicamento(unica.nome, unica.dosagem, unica.principioAtivo)
+                    return@LaunchedEffect
+                }
+                if (porNome) {
+                    apresentacoes = distintas
+                    importacaoAutomatica = false
                     return@LaunchedEffect
                 }
             }
@@ -158,14 +225,15 @@ fun InfomedView(
         }
     }
 
-    BackHandler(enabled = canGoBack) {
+    BackHandler(enabled = canGoBack && apresentacoes.isEmpty()) {
         webView?.goBack()
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        if (consultaManual && numeroRegisto != null) {
+        if (consultaManual && termoPesquisa != null) {
             SelectionContainer(modifier = Modifier.padding(12.dp)) {
-                Text("Não foi possível preencher automaticamente. Consulte o número de registo $numeroRegisto.")
+                val pesquisa = if (porNome) "o medicamento $termoPesquisa" else "o número de registo $termoPesquisa"
+                Text("Não foi possível preencher automaticamente. Consulte $pesquisa.")
             }
         }
         if (emDetalhes) {
@@ -252,7 +320,7 @@ fun InfomedView(
                                 canGoBack = view.canGoBack()
                                 val pagina = paginaInfomed(url)
                                 emDetalhes = pagina == DETALHES_PATH && !loadFailed
-                                val numero = pendente ?: return
+                                val termo = pendente ?: return
                                 if (loadFailed) return
                                 pendente = null
                                 if (pagina != PESQUISA_PATH) {
@@ -265,13 +333,16 @@ fun InfomedView(
     (() => {
         if (location.origin !== 'https://extranet.infarmed.pt' ||
             location.pathname.split(';')[0] !== '/INFOMED-fo/pesquisa-avancada.xhtml') return false;
-        const campo = document.getElementById('mainForm:numero-registro');
+        const campo = document.getElementById(${JSONObject.quote(campoPesquisa)});
         const pesquisar = document.getElementById('mainForm:btnDoSearch');
         if (!campo || !pesquisar || pesquisar.disabled) return false;
-        campo.value = '$numero';
+        const termo = ${JSONObject.quote(termo)};
+        campo.value = termo;
         window.__upcaCareBusca = {
-            registo: '$numero',
-            corpoAnterior: document.getElementById('mainForm:dt-medicamentos_data')
+            termo: termo,
+            campoId: campo.id,
+            corpoAnterior: document.getElementById('mainForm:dt-medicamentos_data'),
+            expandiuPagina: false
         };
         pesquisar.click();
         return true;
@@ -321,7 +392,7 @@ fun InfomedView(
                     }
                 },
                 update = {
-                    it.visibility = if (!loadFailed && !importacaoAutomatica) View.VISIBLE else View.INVISIBLE
+                    it.visibility = if (!loadFailed && !importacaoAutomatica && apresentacoes.isEmpty()) View.VISIBLE else View.INVISIBLE
                 },
                 onRelease = {
                     if (webView === it) webView = null
@@ -329,7 +400,31 @@ fun InfomedView(
                 }
             )
 
-            if (importacaoAutomatica && !loadFailed) {
+            if (apresentacoes.isNotEmpty() && !loadFailed) {
+                Column(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Escolha a apresentação de $nomeSelecionado", style = MaterialTheme.typography.titleMedium)
+                    apresentacoes.forEach { apresentacao ->
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                onUsarMedicamento(
+                                    apresentacao.nome,
+                                    apresentacao.dosagem,
+                                    apresentacao.principioAtivo
+                                )
+                            }
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Text("${apresentacao.dosagem} · ${apresentacao.forma}")
+                                Text(apresentacao.principioAtivo, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            } else if (importacaoAutomatica && !loadFailed) {
                 Column(
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -357,10 +452,11 @@ fun InfomedView(
                     Button(onClick = {
                         loading = true
                         loadFailed = false
-                        pendente = numeroRegisto
+                        pendente = termoPesquisa
                         consultaManual = false
                         pesquisaSubmetida = false
-                        importacaoAutomatica = numeroRegisto != null
+                        apresentacoes = emptyList()
+                        importacaoAutomatica = termoPesquisa != null
                         webView?.loadUrl(destino)
                     }) {
                         Text("Tentar novamente")

@@ -83,6 +83,7 @@ fun AdicionarMedicamentoView(
     resultadoInfomed: List<String>?,
     onResultadoUsado: () -> Unit,
     onConsultarInfomed: (String?) -> Unit,
+    onConsultarInfomedPorNome: (String) -> Unit,
     onGuardado: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -247,10 +248,13 @@ fun AdicionarMedicamentoView(
                             headlineContent = { Text(sugestao) },
                             modifier = Modifier.clickable(role = Role.Button) {
                                 nome = sugestao.take(160)
+                                principioAtivo = ""
+                                dosagem = ""
                                 pesquisaAtiva = false
                                 sugestoes = emptyList()
                                 erroSugestoes = false
                                 semResultados = false
+                                onConsultarInfomedPorNome(nome)
                             }
                         )
                     }
