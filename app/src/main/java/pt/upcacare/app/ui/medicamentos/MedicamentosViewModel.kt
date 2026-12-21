@@ -37,6 +37,9 @@ class MedicamentosViewModel @Inject constructor(
     suspend fun sugerirMedicamentos(termo: String): List<String> =
         infomedSugestoes.pesquisar(termo)
 
+    suspend fun consultarApresentacoesInfomed(termo: String, porRegisto: Boolean) =
+        infomedSugestoes.consultarApresentacoes(termo, porRegisto)
+
     suspend fun pesquisarRegistoCodigo(codigo: String, ean: Boolean): String? {
         sessaoAtual()
         val parametro = if (ean) "ean" else "registoParcial"
