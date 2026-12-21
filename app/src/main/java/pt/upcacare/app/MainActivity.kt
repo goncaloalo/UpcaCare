@@ -139,6 +139,7 @@ class MainActivity : ComponentActivity() {
             var isBaseScreen by remember { mutableStateOf(true) }
             var rotaComVoltar by rememberSaveable { mutableStateOf<String?>(null) }
             var topBarActions by remember { mutableStateOf<@Composable () -> Unit>({}) }
+            var acoesPrincipais by remember { mutableStateOf<@Composable () -> Unit>({}) }
 
             // Se já há sessão iniciada, arranca diretamente na Home
             val startDestination = remember {
@@ -209,12 +210,13 @@ class MainActivity : ComponentActivity() {
                     },
                     topBar = {
                         if (!ecraAutenticacao) {
+                            val mostrarAcoesPrincipais = ITENS_NAVEGACAO.any { it.screen.route == rotaAtual }
                             MyTopBar(
                                 navController = navController,
                                 title = title,
                                 isBaseScreen = isBaseScreen,
                                 showBrand = rotaAtual == Screen.Home.route && pagerState.currentPage == 0,
-                                actions = topBarActions
+                                actions = if (mostrarAcoesPrincipais) acoesPrincipais else topBarActions
                             )
                         }
                     },
@@ -401,30 +403,21 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
-                            LaunchedEffect(pagerState.currentPage, alertasPorLer) {
+                            LaunchedEffect(alertasPorLer) {
+                                acoesPrincipais = homeActions
+                            }
+                            LaunchedEffect(pagerState.currentPage) {
                                 isBaseScreen = true
+                                topBarActions = {}
                                 when (pagerState.currentPage) {
-                                    0 -> {
-                                        title = "UpcaCare"
-                                        topBarActions = homeActions
-                                    }
+                                    0 -> title = "UpcaCare"
                                     1 -> {
                                         title = "Medicamentos"
-                                        topBarActions = {}
                                         AtualizarTomasWorker.agendar(this@MainActivity)
                                     }
-                                    2 -> {
-                                        title = "Calendário"
-                                        topBarActions = {}
-                                    }
-                                    3 -> {
-                                        title = "Exames"
-                                        topBarActions = {}
-                                    }
-                                    4 -> {
-                                        title = "O meu perfil"
-                                        topBarActions = {}
-                                    }
+                                    2 -> title = "Calendário"
+                                    3 -> title = "Exames"
+                                    4 -> title = "O meu perfil"
                                 }
                             }
                             BackHandler(enabled = pagerState.currentPage != 0) {
