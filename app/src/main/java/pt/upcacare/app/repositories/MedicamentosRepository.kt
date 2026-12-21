@@ -315,7 +315,7 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
                 ) return@runTransaction false
 
                 pendentes.take(TOMAS_POR_LOTE).forEach {
-                    transacao.update(it.reference, "estado", "nao_realizada")
+                    transacao.update(it.reference, "estado", "cancelada")
                 }
 
                 val ultimoLote = pendentes.size <= TOMAS_POR_LOTE

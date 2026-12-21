@@ -74,6 +74,7 @@ internal fun LeitorCodigoEmbalagem(
     erro: String?,
     onCodigoLido: (rawValue: String, format: Int) -> Unit,
     onInserirManualmente: () -> Unit,
+    onTentarNovamente: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -214,6 +215,9 @@ internal fun LeitorCodigoEmbalagem(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
+            UpcaSecondaryButton(onClick = onTentarNovamente, modifier = Modifier.fillMaxWidth()) {
+                Text("Tentar novamente")
+            }
         }
 
         UpcaCard(
@@ -284,10 +288,12 @@ private fun CameraPreviewComLeitura(
     DisposableEffect(lifecycleOwner) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
+        var descartada = false
 
         cameraProviderFuture.addListener(
             {
                 try {
+                    if (descartada) return@addListener
                     val cameraProvider = cameraProviderFuture.get()
                     provider = cameraProvider
 
@@ -333,6 +339,7 @@ private fun CameraPreviewComLeitura(
         )
 
         onDispose {
+            descartada = true
             runCatching { provider?.unbindAll() }
             scanner.close()
             executor.shutdown()

@@ -303,9 +303,10 @@ fun AdicionarMedicamentoView(
     if (!modoManual) {
         LeitorCodigoEmbalagem(
             aProcessar = aLer || aConsultarEan || aPreencher,
-            pausado = apresentacoes.isNotEmpty() || codigoSemRegisto != null,
+            pausado = apresentacoes.isNotEmpty() || codigoSemRegisto != null || erro != null,
             erro = erro,
             onCodigoLido = ::processarCodigoLido,
+            onTentarNovamente = { erro = null },
             onInserirManualmente = {
                 erro = null
                 modoManual = true
