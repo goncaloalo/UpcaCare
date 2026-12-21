@@ -37,11 +37,12 @@ class MedicamentosViewModel @Inject constructor(
     suspend fun sugerirMedicamentos(termo: String): List<String> =
         infomedSugestoes.pesquisar(termo)
 
-    suspend fun pesquisarRegistoEan(ean: String): String? {
+    suspend fun pesquisarRegistoCodigo(codigo: String, ean: Boolean): String? {
         sessaoAtual()
+        val parametro = if (ean) "ean" else "registoParcial"
         val resultado = FirebaseFunctions.getInstance("europe-west1")
             .getHttpsCallable("consultaMedicamentoEan")
-            .call(mapOf("ean" to ean))
+            .call(mapOf(parametro to codigo))
             .await()
         return ((resultado.getData() as? Map<*, *>)?.get("registo") as? String)
             ?.takeIf { it.matches(Regex("[0-9]{7}")) }

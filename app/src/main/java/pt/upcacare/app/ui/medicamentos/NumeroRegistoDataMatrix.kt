@@ -3,7 +3,7 @@ package pt.upcacare.app.ui.medicamentos
 private const val GS = '\u001D'
 
 internal fun numeroRegistoDataMatrix(codigo: String): String? {
-    var dados = codigo.removePrefix("]d2").removePrefix(GS.toString())
+    var dados = codigo.removePrefix("]d2").removePrefix("]C1").removePrefix(GS.toString())
     if (!dados.startsWith("01")) return null
 
     var registo: String? = null

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -51,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -115,7 +113,6 @@ fun AdicionarMedicamentoView(
     var aLer by remember { mutableStateOf(false) }
     var aConsultarEan by remember { mutableStateOf(false) }
     var codigoSemRegisto by rememberSaveable { mutableStateOf<String?>(null) }
-    var registoManual by rememberSaveable { mutableStateOf("") }
     var falhaConsultaEan by rememberSaveable { mutableStateOf(false) }
     var aGuardar by remember { mutableStateOf(false) }
     var erro by remember { mutableStateOf<String?>(null) }
@@ -406,25 +403,34 @@ fun AdicionarMedicamentoView(
                             .setBarcodeFormats(
                                 Barcode.FORMAT_DATA_MATRIX,
                                 Barcode.FORMAT_CODE_39,
+                                Barcode.FORMAT_CODE_128,
                                 Barcode.FORMAT_EAN_13,
                                 Barcode.FORMAT_EAN_8
                             )
                             .enableAutoZoom()
                             .build()
                         val leitura = GmsBarcodeScanning.getClient(context, opcoes).startScan().await()
-                        val codigo = leitura.rawValue
-                        val ean = codigo?.takeIf {
-                            leitura.format == Barcode.FORMAT_EAN_13 || leitura.format == Barcode.FORMAT_EAN_8
-                        }
+                        val codigo = leitura.rawValue?.trim()
+                        val ean = leitura.format == Barcode.FORMAT_EAN_13 ||
+                            leitura.format == Barcode.FORMAT_EAN_8
+                        val codigoNacional = codigo?.removeSurrounding("*")?.trim()
+                            ?.takeIf { !ean && it.matches(Regex("[0-9]{6,7}")) }
+                        val registoDataMatrix = if (leitura.format == Barcode.FORMAT_DATA_MATRIX ||
+                            leitura.format == Barcode.FORMAT_CODE_128
+                        ) codigo?.let(::numeroRegistoDataMatrix) else null
+
+                        val codigoConsulta = if (ean) codigo else codigoNacional?.takeIf { it.length == 6 }
                         falhaConsultaEan = false
-                        val registo = when (leitura.format) {
-                            Barcode.FORMAT_DATA_MATRIX -> codigo?.let(::numeroRegistoDataMatrix)
-                            Barcode.FORMAT_CODE_39 -> codigo?.removeSurrounding("*")
-                                ?.takeIf { it.matches(Regex("[0-9]{7}")) }
-                            Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8 -> {
+                        val registo = when {
+                            registoDataMatrix != null -> registoDataMatrix
+                            codigoNacional?.length == 7 -> codigoNacional
+                            codigoConsulta != null -> {
                                 aConsultarEan = true
                                 try {
-                                    ean?.let { viewModel.pesquisarRegistoEan(it) }
+                                    viewModel.pesquisarRegistoCodigo(
+                                        codigo = codigoConsulta,
+                                        ean = ean
+                                    )
                                 } catch (cancelamento: CancellationException) {
                                     throw cancelamento
                                 } catch (_: Exception) {
@@ -440,13 +446,12 @@ fun AdicionarMedicamentoView(
                         if (registo != null) {
                             onConsultarInfomed(registo)
                         } else {
-                            codigoSemRegisto = ean.orEmpty()
-                            registoManual = ""
+                            codigoSemRegisto = codigo?.takeIf { it.matches(Regex("[0-9]{6,13}")) }.orEmpty()
                         }
                     } catch (cancelamento: CancellationException) {
                         throw cancelamento
                     } catch (_: Exception) {
-                        erro = "Não foi possível abrir o leitor. Pode pesquisar pelo nome ou preencher o registo."
+                        erro = "Não foi possível abrir o leitor. Pode pesquisar pelo nome do medicamento."
                     } finally {
                         aLer = false
                     }
@@ -462,40 +467,23 @@ fun AdicionarMedicamentoView(
         erro?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 
-    codigoSemRegisto?.let { gtin ->
+    codigoSemRegisto?.let { codigo ->
         AlertDialog(
             onDismissRequest = { codigoSemRegisto = null },
             title = { Text("Identificar medicamento") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        if (gtin.isNotEmpty() && falhaConsultaEan)
-                            "Não foi possível consultar o EAN $gtin. Tente novamente, leia o Data Matrix ou introduza o CNP da embalagem."
-                        else if (gtin.isNotEmpty())
-                            "Não foi encontrada uma associação portuguesa inequívoca para o EAN $gtin. Leia o Data Matrix ou introduza o CNP da embalagem."
-                        else
-                            "O código lido não contém um número de registo português válido. Introduza os 7 algarismos do CNP impressos na embalagem."
-                    )
-                    OutlinedTextField(
-                        value = registoManual,
-                        onValueChange = { valor ->
-                            registoManual = valor.filter { it in '0'..'9' }.take(7)
-                        },
-                        label = { Text("Número de registo (CNP)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                val mensagem = if (falhaConsultaEan)
+                    "Não foi possível consultar o serviço."
+                else
+                    "Não foi encontrada uma correspondência inequívoca para este código."
+                val detalhe = if (codigo.isNotEmpty()) " Código lido: $codigo." else ""
+                Text("$mensagem$detalhe Leia outro código da embalagem ou pesquise pelo nome.")
             },
             confirmButton = {
-                TextButton(
-                    enabled = registoManual.length == 7,
-                    onClick = {
-                        codigoSemRegisto = null
-                        onConsultarInfomed(registoManual)
-                    }
-                ) { Text("Consultar INFOMED") }
+                TextButton(onClick = {
+                    codigoSemRegisto = null
+                    onConsultarInfomed(null)
+                }) { Text("Pesquisar pelo nome") }
             },
             dismissButton = {
                 TextButton(onClick = { codigoSemRegisto = null }) { Text("Voltar") }

@@ -75,6 +75,23 @@ exports.consultaMedicamentoEan = onCall({
     throw new HttpsError("unauthenticated", "Inicie sessão para pesquisar medicamentos.");
   }
 
+  const parcial = request.data?.registoParcial;
+  if (parcial !== undefined) {
+    if (typeof parcial !== "string" || !/^\d{6}$/.test(parcial)) {
+      throw new HttpsError("invalid-argument", "Número de registo parcial inválido.");
+    }
+
+    const produtos = await procurar(parcial, "barcode");
+    const registos = [...new Set(produtos.flatMap(produto => {
+      const match = /^pt_hum_([0-9]{7})$/.exec(produto?.nman_code || "");
+      if (!match || !match[1].startsWith(parcial)) return [];
+      const codigos = String(produto.barcode || "").match(/\b\d{7}\b/g) || [];
+      return codigos.includes(match[1]) ? [match[1]] : [];
+    }))];
+
+    return { registo: registos.length === 1 ? registos[0] : null };
+  }
+
   const codigo = request.data?.ean;
   const gtin = normalizarGtin(codigo);
   if (!gtin || ![8, 13].includes(codigo.length)) {
