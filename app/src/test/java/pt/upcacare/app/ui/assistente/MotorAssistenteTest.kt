@@ -1,0 +1,173 @@
+package pt.upcacare.app.ui.assistente
+
+import com.google.firebase.Timestamp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import pt.upcacare.app.models.Exame
+import pt.upcacare.app.repositories.Alerta
+import pt.upcacare.app.repositories.Medicamento
+import pt.upcacare.app.repositories.Toma
+import pt.upcacare.app.ui.stock.ReceitaMedicamento
+import pt.upcacare.app.ui.stock.StockMedicamento
+import java.util.Calendar
+import java.util.Date
+import java.util.TimeZone
+
+class MotorAssistenteTest {
+    private val fuso = TimeZone.getTimeZone("Europe/Lisbon")
+
+    private fun instante(ano: Int, mes: Int, dia: Int, hora: Int, minuto: Int): Long =
+        Calendar.getInstance(fuso).apply {
+            clear()
+            set(ano, mes, dia, hora, minuto, 0)
+        }.timeInMillis
+
+    private val agora = instante(2026, Calendar.DECEMBER, 21, 14, 0)
+    private val hojeLocal = diaLocalDe(agora, fuso)
+
+    private val med1 = Medicamento(
+        id = "m1",
+        nome = "Ben-u-ron",
+        dosagem = "1000 mg",
+        ativo = true,
+        principioAtivo = "Paracetamol",
+        frequencia = "2x por dia",
+        horarios = listOf("08:00", "20:00")
+    )
+    private val med2 = Medicamento(
+        id = "m2",
+        nome = "Brufen",
+        dosagem = "400 mg",
+        ativo = true,
+        principioAtivo = "Ibuprofeno",
+        frequencia = "1x por dia",
+        horarios = listOf("12:00")
+    )
+
+    private val dadosBase = DadosAssistente(
+        nome = "Gonçalo",
+        medicamentos = listOf(med1, med2),
+        tomas = listOf(
+            Toma("t1", "m1", instante(2026, Calendar.DECEMBER, 21, 8, 0), instante(2026, Calendar.DECEMBER, 21, 8, 5), "realizada"),
+            Toma("t2", "m2", instante(2026, Calendar.DECEMBER, 21, 12, 0), null, "pendente"), // passada -> não tomada
+            Toma("t3", "m1", instante(2026, Calendar.DECEMBER, 21, 20, 0), null, "pendente", adiada = true),
+            Toma("t4", "m1", instante(2026, Calendar.DECEMBER, 22, 8, 0), null, "pendente")
+        ),
+        exames = listOf(
+            Exame(
+                id = "e1",
+                nome = "Análises clínicas",
+                dataHora = Timestamp(Date(instante(2026, Calendar.DECEMBER, 22, 9, 30))),
+                local = "Hospital de Braga",
+                preparacao = "Jejum de 8 horas",
+                estado = "agendado"
+            )
+        ),
+        alertas = listOf(
+            Alerta("a1", "Ainda não confirmou a toma de Brufen.", "toma_pendente", agora, lida = false),
+            Alerta("a2", "Toma antiga lida.", "toma", agora - 3600_000L, lida = true)
+        ),
+        stock = listOf(
+            StockMedicamento("m1", "Ben-u-ron", "1000 mg", disponivel = 3, limite = 5),
+            StockMedicamento("m2", "Brufen", "400 mg", disponivel = 20, limite = 5)
+        ),
+        receitas = listOf(
+            ReceitaMedicamento("m1", "Ben-u-ron", "1000 mg", validade = hojeLocal + 3),
+            ReceitaMedicamento("m2", "Brufen", "400 mg", validade = hojeLocal - 2)
+        ),
+        aCarregar = false
+    )
+
+    @Test
+    fun respondeTomasDeHojeComEstadosCorretos() {
+        val resp = responderPergunta("O que tenho para tomar hoje?", dadosBase, agora, fuso)
+        assertTrue(resp.texto.contains("1 de 3 tomadas"))
+        assertTrue(resp.texto.contains("tomada"))
+        assertTrue(resp.texto.contains("não tomada"))
+        assertTrue(resp.texto.contains("adiada"))
+        assertEquals(AtalhoAssistente.MEDICAMENTOS, resp.atalho)
+    }
+
+    @Test
+    fun respondeProximaTomaEAdiada() {
+        val proxima = responderPergunta("Qual é a próxima toma?", dadosBase, agora, fuso)
+        assertTrue(proxima.texto.contains("Ben-u-ron"))
+        assertTrue(proxima.texto.contains("20:00"))
+        assertTrue(proxima.texto.contains("adiada"))
+
+        val adiadas = responderPergunta("Tenho tomas adiadas?", dadosBase, agora, fuso)
+        assertTrue(adiadas.texto.contains("Ben-u-ron"))
+    }
+
+    @Test
+    fun respondePerguntaSobreMedicamentoEspecificoSemAcentos() {
+        val resp = responderPergunta("informacao sobre paracetamol", dadosBase, agora, fuso)
+        assertTrue(resp.texto.contains("Ben-u-ron"))
+        assertTrue(resp.texto.contains("1000 mg"))
+        assertTrue(resp.texto.contains("3 doses"))
+        assertTrue(resp.texto.contains("repor stock"))
+        assertTrue(resp.texto.contains("a expirar"))
+    }
+
+    @Test
+    fun respondeTomasEmFaltaEAmanha() {
+        val emFalta = responderPergunta("Que medicamentos não tomei hoje?", dadosBase, agora, fuso)
+        assertTrue(emFalta.texto.contains("Brufen"))
+        assertTrue(emFalta.texto.contains("12:00"))
+
+        val amanha = responderPergunta("o que tenho amanha", dadosBase, agora, fuso)
+        assertTrue(amanha.texto.contains("Ben-u-ron"))
+        assertTrue(amanha.texto.contains("Análises clínicas"))
+        assertEquals(AtalhoAssistente.CALENDARIO, amanha.atalho)
+    }
+
+    @Test
+    fun respondeExamesStockReceitasEAlertas() {
+        val exames = responderPergunta("Próximos exames", dadosBase, agora, fuso)
+        assertTrue(exames.texto.contains("Análises clínicas"))
+        assertTrue(exames.texto.contains("Hospital de Braga"))
+        assertTrue(exames.texto.contains("Jejum de 8 horas"))
+
+        val stock = responderPergunta("Tenho stock baixo?", dadosBase, agora, fuso)
+        assertTrue(stock.texto.contains("Ben-u-ron"))
+        assertTrue(stock.texto.contains("3 doses"))
+        assertEquals(AtalhoAssistente.STOCK, stock.atalho)
+
+        val receitas = responderPergunta("Como estão as receitas?", dadosBase, agora, fuso)
+        assertTrue(receitas.texto.contains("a expirar"))
+        assertTrue(receitas.texto.contains("expirada"))
+        assertEquals(AtalhoAssistente.RECEITAS, receitas.atalho)
+
+        val alertas = responderPergunta("alertas por ler", dadosBase, agora, fuso)
+        assertTrue(alertas.texto.contains("1 alerta"))
+        assertTrue(alertas.texto.contains("Brufen"))
+        assertEquals(AtalhoAssistente.ALERTAS, alertas.atalho)
+    }
+
+    @Test
+    fun respondeAdesaoEResumoGeral() {
+        val adesao = responderPergunta("Qual a minha adesão esta semana?", dadosBase, agora, fuso)
+        assertTrue(adesao.texto.contains("7 dias"))
+        assertTrue(adesao.texto.contains("50%"))
+        assertEquals(AtalhoAssistente.ESTATISTICAS, adesao.atalho)
+
+        val resumo = responderPergunta("resumo geral", dadosBase, agora, fuso)
+        assertTrue(resumo.texto.contains("1 de 3 tomadas"))
+        assertTrue(resumo.texto.contains("Análises clínicas"))
+        assertTrue(resumo.texto.contains("Stock baixo: 1"))
+    }
+
+    @Test
+    fun aplicaProtecaoClinicaParaSintomasEDoses() {
+        val resp = responderPergunta("Posso dobrar dose de ibuprofeno?", dadosBase, agora, fuso)
+        assertTrue(resp.texto.contains("112"))
+        assertTrue(resp.texto.contains("SNS 24"))
+    }
+
+    @Test
+    fun devolveFallbackParaPerguntaDesconhecida() {
+        val resp = responderPergunta("qual vai ser o tempo em Lisboa?", dadosBase, agora, fuso)
+        assertTrue(resp.texto.contains("Não percebi"))
+    }
+}

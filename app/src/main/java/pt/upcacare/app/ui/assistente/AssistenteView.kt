@@ -1,0 +1,253 @@
+package pt.upcacare.app.ui.assistente
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import pt.upcacare.app.ui.components.UpcaControlShape
+import pt.upcacare.app.ui.components.upcaTextFieldColors
+import pt.upcacare.app.ui.theme.UpcaBackground
+import pt.upcacare.app.ui.theme.UpcaBlue
+import pt.upcacare.app.ui.theme.UpcaBlueSoft
+import pt.upcacare.app.ui.theme.UpcaBorder
+import pt.upcacare.app.ui.theme.UpcaTitle
+
+@Composable
+fun AssistenteView(
+    onAtalho: (AtalhoAssistente) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val viewModel: AssistenteViewModel = hiltViewModel()
+    val mensagens by viewModel.mensagens.collectAsState()
+    val listState = rememberLazyListState()
+    var pergunta by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(mensagens.size) {
+        if (mensagens.isNotEmpty()) {
+            listState.animateScrollToItem(mensagens.lastIndex)
+        }
+    }
+
+    val enviar = {
+        val atual = pergunta.trim()
+        if (atual.isNotEmpty()) {
+            viewModel.enviar(atual)
+            pergunta = ""
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(UpcaBackground)
+            .imePadding()
+    ) {
+        // Aviso discreto + ação de limpar conversa
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(UpcaBlueSoft)
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Responde com base nos seus dados registados. Não substitui aconselhamento médico.",
+                style = MaterialTheme.typography.bodySmall,
+                color = UpcaBlue,
+                modifier = Modifier.weight(1f)
+            )
+            if (mensagens.size > 1) {
+                TextButton(
+                    onClick = { viewModel.limpar() },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text("Limpar", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = UpcaBlue)
+                }
+            }
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(mensagens, key = { it.id }) { mensagem ->
+                BolhaMensagem(mensagem = mensagem, onAtalho = onAtalho)
+            }
+        }
+
+        // Sugestões rápidas
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(SUGESTOES_ASSISTENTE) { sugestao ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, UpcaBorder),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { viewModel.enviar(sugestao) }
+                ) {
+                    Text(
+                        text = sugestao,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = UpcaBlue,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = UpcaBorder)
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = pergunta,
+                onValueChange = { pergunta = it.take(300) },
+                placeholder = { Text("Pergunte sobre os seus dados…") },
+                singleLine = true,
+                shape = UpcaControlShape,
+                colors = upcaTextFieldColors(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { enviar() }),
+                modifier = Modifier.weight(1f)
+            )
+            val podeEnviar = pergunta.isNotBlank()
+            IconButton(
+                onClick = enviar,
+                enabled = podeEnviar,
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(
+                        if (podeEnviar) UpcaBlue else UpcaBlue.copy(alpha = 0.35f),
+                        UpcaControlShape
+                    )
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = "Enviar",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BolhaMensagem(
+    mensagem: MensagemAssistente,
+    onAtalho: (AtalhoAssistente) -> Unit
+) {
+    val alinhamento = if (mensagem.doUtilizador) Alignment.End else Alignment.Start
+    val forma = if (mensagem.doUtilizador) {
+        RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp)
+    } else {
+        RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 16.dp)
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = alinhamento
+    ) {
+        Surface(
+            shape = forma,
+            color = if (mensagem.doUtilizador) UpcaBlue else Color.White,
+            border = if (mensagem.doUtilizador) null else BorderStroke(1.dp, UpcaBorder),
+            modifier = Modifier.widthIn(max = 310.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = mensagem.texto,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = if (mensagem.doUtilizador) Color.White else UpcaTitle
+                )
+                mensagem.atalho?.let { atalho ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(UpcaBlueSoft)
+                            .clickable { onAtalho(atalho) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = atalho.rotulo,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = UpcaBlue
+                        )
+                        Spacer(Modifier.size(2.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = UpcaBlue,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

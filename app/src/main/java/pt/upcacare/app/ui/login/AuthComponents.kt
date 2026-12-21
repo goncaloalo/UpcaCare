@@ -386,6 +386,12 @@ internal val CalendarIcon = lineIcon(
 
 internal val ChevronRightIcon = lineIcon("M9 18l6-6-6-6")
 
+internal val AssistantIcon = lineIcon(
+    "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
+    "M8 9h8",
+    "M8 13h5"
+)
+
 // Aproximação do logótipo: substituir pelo ficheiro original quando existir
 internal val ShieldPlusIcon: ImageVector = ImageVector.Builder(
     defaultWidth = 24.dp,
