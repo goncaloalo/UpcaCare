@@ -58,8 +58,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -115,6 +113,8 @@ fun AdicionarMedicamentoView(
         selectedLabelColor = UpcaBlue,
         containerColor = UpcaFieldBackground
     )
+
+    var modoManual by rememberSaveable { mutableStateOf(false) }
 
     var nome by rememberSaveable { mutableStateOf("") }
     var principioAtivo by rememberSaveable { mutableStateOf("") }
@@ -184,6 +184,7 @@ fun AdicionarMedicamentoView(
         erroSugestoes = false
         semResultados = false
         apresentacoes = emptyList()
+        modoManual = true
     }
 
     suspend fun consultarMedicamento(termo: String, porRegisto: Boolean) {
@@ -205,9 +206,68 @@ fun AdicionarMedicamentoView(
         }
     }
 
+    fun processarCodigoLido(codigoRaw: String, format: Int) {
+        if (aLer || aPreencher || aConsultarEan || apresentacoes.isNotEmpty() || codigoSemRegisto != null) return
+        aLer = true
+        erro = null
+        scope.launch {
+            try {
+                val codigo = codigoRaw.trim()
+                val ean = format == Barcode.FORMAT_EAN_13 || format == Barcode.FORMAT_EAN_8
+                val codigoNacional = codigo.removeSurrounding("*").trim()
+                    .takeIf { !ean && it.matches(Regex("[0-9]{6,7}")) }
+                val registoDataMatrix = if (format == Barcode.FORMAT_DATA_MATRIX ||
+                    format == Barcode.FORMAT_CODE_128
+                ) numeroRegistoDataMatrix(codigo) else null
+
+                val codigoConsulta = if (ean) codigo else codigoNacional?.takeIf { it.length == 6 }
+                falhaConsultaEan = false
+                val registo = when {
+                    registoDataMatrix != null -> registoDataMatrix
+                    codigoNacional?.length == 7 -> codigoNacional
+                    codigoConsulta != null -> {
+                        aConsultarEan = true
+                        try {
+                            viewModel.pesquisarRegistoCodigo(
+                                codigo = codigoConsulta,
+                                ean = ean
+                            )
+                        } catch (cancelamento: CancellationException) {
+                            throw cancelamento
+                        } catch (_: Exception) {
+                            falhaConsultaEan = true
+                            null
+                        } finally {
+                            aConsultarEan = false
+                        }
+                    }
+                    else -> null
+                }
+
+                if (registo != null) {
+                    consultarMedicamento(registo, porRegisto = true)
+                } else {
+                    codigoSemRegisto = codigo.takeIf { it.matches(Regex("[0-9]{6,13}")) }.orEmpty()
+                }
+            } catch (cancelamento: CancellationException) {
+                throw cancelamento
+            } catch (_: Exception) {
+                erro = "Não foi possível identificar o código. Pode inserir manualmente."
+            } finally {
+                aLer = false
+            }
+        }
+    }
+
     fun pesquisarPeloNome() {
+        modoManual = true
         pesquisaAtiva = true
-        focoNome.requestFocus()
+    }
+
+    LaunchedEffect(modoManual, pesquisaAtiva) {
+        if (modoManual && pesquisaAtiva && nome.isBlank()) {
+            focoNome.requestFocus()
+        }
     }
 
     LaunchedEffect(nome, pesquisaAtiva) {
@@ -240,7 +300,19 @@ fun AdicionarMedicamentoView(
 
     val periodoInvalido = dataFimMillis != null && dataFimMillis!! < dataInicioMillis
 
-    Column(
+    if (!modoManual) {
+        LeitorCodigoEmbalagem(
+            aProcessar = aLer || aConsultarEan || aPreencher,
+            pausado = apresentacoes.isNotEmpty() || codigoSemRegisto != null,
+            erro = erro,
+            onCodigoLido = ::processarCodigoLido,
+            onInserirManualmente = {
+                erro = null
+                modoManual = true
+            },
+            modifier = modifier
+        )
+    } else Column(
         modifier = modifier
             .fillMaxSize()
             .background(UpcaBackground)
@@ -499,69 +571,10 @@ fun AdicionarMedicamentoView(
             borderColor = UpcaBlue.copy(alpha = 0.35f),
             modifier = Modifier.fillMaxWidth(),
             onClick = {
-                aLer = true
                 erro = null
-                scope.launch {
-                    try {
-                        val opcoes = GmsBarcodeScannerOptions.Builder()
-                            .setBarcodeFormats(
-                                Barcode.FORMAT_DATA_MATRIX,
-                                Barcode.FORMAT_CODE_39,
-                                Barcode.FORMAT_CODE_128,
-                                Barcode.FORMAT_EAN_13,
-                                Barcode.FORMAT_EAN_8
-                            )
-                            .enableAutoZoom()
-                            .build()
-                        val leitura = GmsBarcodeScanning.getClient(context, opcoes).startScan().await()
-                        val codigo = leitura.rawValue?.trim()
-                        val ean = leitura.format == Barcode.FORMAT_EAN_13 ||
-                            leitura.format == Barcode.FORMAT_EAN_8
-                        val codigoNacional = codigo?.removeSurrounding("*")?.trim()
-                            ?.takeIf { !ean && it.matches(Regex("[0-9]{6,7}")) }
-                        val registoDataMatrix = if (leitura.format == Barcode.FORMAT_DATA_MATRIX ||
-                            leitura.format == Barcode.FORMAT_CODE_128
-                        ) codigo?.let(::numeroRegistoDataMatrix) else null
-
-                        val codigoConsulta = if (ean) codigo else codigoNacional?.takeIf { it.length == 6 }
-                        falhaConsultaEan = false
-                        val registo = when {
-                            registoDataMatrix != null -> registoDataMatrix
-                            codigoNacional?.length == 7 -> codigoNacional
-                            codigoConsulta != null -> {
-                                aConsultarEan = true
-                                try {
-                                    viewModel.pesquisarRegistoCodigo(
-                                        codigo = codigoConsulta,
-                                        ean = ean
-                                    )
-                                } catch (cancelamento: CancellationException) {
-                                    throw cancelamento
-                                } catch (_: Exception) {
-                                    falhaConsultaEan = true
-                                    null
-                                } finally {
-                                    aConsultarEan = false
-                                }
-                            }
-                            else -> null
-                        }
-
-                        if (registo != null) {
-                            consultarMedicamento(registo, porRegisto = true)
-                        } else {
-                            codigoSemRegisto = codigo?.takeIf { it.matches(Regex("[0-9]{6,13}")) }.orEmpty()
-                        }
-                    } catch (cancelamento: CancellationException) {
-                        throw cancelamento
-                    } catch (_: Exception) {
-                        erro = "Não foi possível abrir o leitor. Pode pesquisar pelo nome do medicamento."
-                    } finally {
-                        aLer = false
-                    }
-                }
+                modoManual = false
             }
-        ) { Text(if (aLer && (aConsultarEan || aPreencher)) "A identificar medicamento..." else "Ler código da embalagem", fontWeight = FontWeight.Medium) }
+        ) { Text("Ler código da embalagem", fontWeight = FontWeight.Medium) }
 
         TextButton(
             enabled = !aLer && !aGuardar && !aPreencher,
