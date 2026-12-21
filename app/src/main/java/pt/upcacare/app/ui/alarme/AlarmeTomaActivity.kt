@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -16,14 +17,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,10 +46,19 @@ import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import pt.upcacare.app.repositories.NotificacoesHelper
-import pt.upcacare.app.repositories.TomaAcoes
 import pt.upcacare.app.repositories.RegistoTomaPendente
+import pt.upcacare.app.repositories.TomaAcoes
+import pt.upcacare.app.ui.theme.UpcaBackground
+import pt.upcacare.app.ui.theme.UpcaBlue
+import pt.upcacare.app.ui.theme.UpcaBorder
 import pt.upcacare.app.ui.theme.UpcaCareTheme
+import pt.upcacare.app.ui.theme.UpcaError
+import pt.upcacare.app.ui.theme.UpcaErrorSoft
+import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSuccess
+import pt.upcacare.app.ui.theme.UpcaTitle
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -98,7 +112,8 @@ class AlarmeTomaActivity : ComponentActivity() {
                     erro = erro,
                     onTomada = { executar(true) { utente, id -> TomaAcoes.registar(applicationContext, utente, id, true) } },
                     onNaoTomada = { executar(true) { utente, id -> TomaAcoes.registar(applicationContext, utente, id, false) } },
-                    onAdiar = { minutos -> executar(false) { utente, id -> TomaAcoes.adiar(applicationContext, utente, id, minutos) } }
+                    onAdiar = { minutos -> executar(false) { utente, id -> TomaAcoes.adiar(applicationContext, utente, id, minutos) } },
+                    onAdiarHora = { hora, minuto -> executar(false) { utente, id -> TomaAcoes.adiarParaHora(applicationContext, utente, id, hora, minuto) } }
                 )
             }
         }
@@ -135,6 +150,7 @@ class AlarmeTomaActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AlarmeTomaEcra(
     nome: String,
@@ -144,17 +160,20 @@ private fun AlarmeTomaEcra(
     erro: String?,
     onTomada: () -> Unit,
     onNaoTomada: () -> Unit,
-    onAdiar: (Int) -> Unit
+    onAdiar: (Int) -> Unit,
+    onAdiarHora: (Int, Int) -> Unit
 ) {
     var aEscolherAdiar by remember(abrirAdiar) { mutableStateOf(abrirAdiar) }
+    var aEscolherHora by remember { mutableStateOf(false) }
     val formatoHora = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
-    // O botão voltar fecha a escolha do tempo de adiamento.
+    // O botão voltar fecha primeiro a escolha de hora personalizada ou do tempo de adiamento.
     BackHandler(enabled = true) {
-        if (aEscolherAdiar) aEscolherAdiar = false
+        if (aEscolherHora) aEscolherHora = false
+        else if (aEscolherAdiar) aEscolherAdiar = false
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(modifier = Modifier.fillMaxSize(), color = UpcaBackground) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -167,11 +186,13 @@ private fun AlarmeTomaEcra(
                 formatoHora.format(Date(hora)),
                 fontSize = 72.sp,
                 fontWeight = FontWeight.Bold,
+                color = UpcaTitle,
                 textAlign = TextAlign.Center
             )
             Text(
                 "Hora de tomar o medicamento",
                 fontSize = 28.sp,
+                color = UpcaMuted,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(12.dp))
@@ -180,7 +201,7 @@ private fun AlarmeTomaEcra(
                 fontSize = 40.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.primary
+                color = UpcaBlue
             )
             Spacer(Modifier.height(40.dp))
 
@@ -188,8 +209,9 @@ private fun AlarmeTomaEcra(
                 Button(
                     onClick = onTomada,
                     enabled = !aProcessar,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth().height(120.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32), contentColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(containerColor = UpcaSuccess, contentColor = Color.White)
                 ) {
                     Text("Tomei", fontSize = 38.sp, fontWeight = FontWeight.Bold)
                 }
@@ -197,20 +219,33 @@ private fun AlarmeTomaEcra(
                 OutlinedButton(
                     onClick = { aEscolherAdiar = true },
                     enabled = !aProcessar,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.5.dp, UpcaBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = UpcaBlue),
                     modifier = Modifier.fillMaxWidth().height(96.dp)
                 ) {
                     Text("Adiar", fontSize = 32.sp, fontWeight = FontWeight.Bold)
                 }
-                Spacer(Modifier.height(12.dp))
-                TextButton(onClick = onNaoTomada, enabled = !aProcessar) {
-                    Text("Não tomei", fontSize = 24.sp)
+                Spacer(Modifier.height(16.dp))
+                OutlinedButton(
+                    onClick = onNaoTomada,
+                    enabled = !aProcessar,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.5.dp, UpcaError.copy(alpha = 0.4f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = UpcaErrorSoft,
+                        contentColor = UpcaError
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(80.dp)
+                ) {
+                    Text("Não tomei", fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 }
-
             } else {
                 Text(
                     "Adiar por quanto tempo?",
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
+                    color = UpcaTitle,
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(16.dp))
@@ -218,21 +253,68 @@ private fun AlarmeTomaEcra(
                     Button(
                         onClick = { onAdiar(minutos) },
                         enabled = !aProcessar,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = UpcaBlue, contentColor = Color.White),
                         modifier = Modifier.fillMaxWidth().height(80.dp)
                     ) {
-                        Text(rotulo, fontSize = 28.sp)
+                        Text(rotulo, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(12.dp))
                 }
+                OutlinedButton(
+                    onClick = { aEscolherHora = true },
+                    enabled = !aProcessar,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.5.dp, UpcaBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = UpcaBlue),
+                    modifier = Modifier.fillMaxWidth().height(80.dp)
+                ) {
+                    Text("Hora personalizada", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(12.dp))
                 TextButton(onClick = { aEscolherAdiar = false }, enabled = !aProcessar) {
-                    Text("Voltar", fontSize = 24.sp)
+                    Text("Voltar", fontSize = 24.sp, color = UpcaMuted)
                 }
             }
 
             erro?.let {
                 Spacer(Modifier.height(16.dp))
-                Text(it, color = MaterialTheme.colorScheme.error, fontSize = 20.sp, textAlign = TextAlign.Center)
+                Text(it, color = UpcaError, fontSize = 20.sp, textAlign = TextAlign.Center)
             }
         }
+    }
+
+    if (aEscolherHora) {
+        val inicial = remember {
+            Calendar.getInstance().apply { add(Calendar.MINUTE, 15) }
+        }
+        val estadoHora = rememberTimePickerState(
+            initialHour = inicial.get(Calendar.HOUR_OF_DAY),
+            initialMinute = inicial.get(Calendar.MINUTE),
+            is24Hour = true
+        )
+        AlertDialog(
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            onDismissRequest = { if (!aProcessar) aEscolherHora = false },
+            title = { Text("Escolher hora", fontWeight = FontWeight.Bold, color = UpcaTitle) },
+            text = { TimePicker(state = estadoHora) },
+            confirmButton = {
+                Button(
+                    enabled = !aProcessar,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = UpcaBlue, contentColor = Color.White),
+                    onClick = {
+                        aEscolherHora = false
+                        onAdiarHora(estadoHora.hour, estadoHora.minute)
+                    }
+                ) { Text("Confirmar") }
+            },
+            dismissButton = {
+                TextButton(enabled = !aProcessar, onClick = { aEscolherHora = false }) {
+                    Text("Cancelar", color = UpcaMuted)
+                }
+            }
+        )
     }
 }

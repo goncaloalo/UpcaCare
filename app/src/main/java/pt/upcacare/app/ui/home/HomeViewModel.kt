@@ -1,10 +1,15 @@
 package pt.upcacare.app.ui.home
 
+import android.content.Context
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -17,10 +22,20 @@ import pt.upcacare.app.models.Exame
 import pt.upcacare.app.repositories.ExameRepository
 import pt.upcacare.app.repositories.MedicamentosRepository
 import pt.upcacare.app.repositories.NotificacoesRepository
+import pt.upcacare.app.repositories.RegistoTomaPendente
+import pt.upcacare.app.repositories.TomaAcoes
 import pt.upcacare.app.ui.calendario.chaveDoDia
+import java.util.Date
 import javax.inject.Inject
 
-data class TomaDeHoje(val id: String, val hora: Long, val nome: String, val estado: String)
+data class TomaDeHoje(
+    val id: String,
+    val medicamentoId: String,
+    val hora: Long,
+    val nome: String,
+    val estado: String,
+    val adiada: Boolean = false
+)
 
 data class HomeState(
     val nome: String? = null,
@@ -38,8 +53,9 @@ class HomeViewModel @Inject constructor(
     medicamentosRepository: MedicamentosRepository,
     exameRepository: ExameRepository,
     notificacoesRepository: NotificacoesRepository,
-    db: FirebaseFirestore,
-    auth: FirebaseAuth
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth,
+    @param:ApplicationContext private val context: Context
 ) : ViewModel() {
     private val uid = auth.currentUser?.uid
 
@@ -62,7 +78,7 @@ class HomeViewModel @Inject constructor(
                     nome = nome?.trim()?.substringBefore(' ')?.takeIf { it.isNotEmpty() },
                     tomasHoje = registo.tomas
                         .filter { it.estado != "cancelada" && it.prevista != null && chaveDoDia(it.prevista) == hoje && nomes.containsKey(it.medicamentoId) }
-                        .map { TomaDeHoje(it.id, it.prevista!!, nomes.getValue(it.medicamentoId), it.estado) }
+                        .map { TomaDeHoje(it.id, it.medicamentoId, it.prevista!!, nomes.getValue(it.medicamentoId), it.estado, it.adiada) }
                         .sortedBy { it.hora },
                     proximosExames = exames
                         .filter { (it.dataHora?.toDate()?.time ?: 0L) >= agora && it.estado == "agendado" }
@@ -75,4 +91,116 @@ class HomeViewModel @Inject constructor(
             }
         }
         ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
+
+    suspend fun atualizarEstadoToma(toma: TomaDeHoje, realizada: Boolean) {
+        val utente = sessaoAtual()
+        val novoEstado = if (realizada) "realizada" else "nao_realizada"
+        val user = db.collection("users").document(utente)
+        val tomaRef = user.collection("tomas").document(toma.id)
+        val medRef = user.collection("medicamentos").document(toma.medicamentoId)
+        val agora = Timestamp.now()
+
+        db.runTransaction { transacao ->
+            val atual = transacao.get(tomaRef)
+            val estadoAtual = atual.getString("estado")
+            val prevista = atual.getTimestamp("dataHoraPrevista")?.toDate()?.time
+            val passadoPendente = estadoAtual == "pendente" && prevista != null && prevista < System.currentTimeMillis()
+            val adiadaPendente = estadoAtual == "pendente" && atual.getTimestamp("dataHoraOriginal") != null
+            check(atual.exists() && (estadoAtual == "realizada" || estadoAtual == "nao_realizada" || passadoPendente || adiadaPendente))
+            val med = transacao.get(medRef)
+            check(med.exists() && med.getString("estado") != "removido")
+
+            transacao.update(
+                tomaRef,
+                mapOf(
+                    "estado" to novoEstado,
+                    "dataHoraRealizada" to if (realizada) agora else null,
+                    "adiadaAte" to FieldValue.delete()
+                )
+            )
+            transacao.update(medRef, "revisaoTomas", FieldValue.increment(1L))
+            transacao.set(
+                user.collection("auditoria").document(),
+                mapOf(
+                    "dataHora" to FieldValue.serverTimestamp(),
+                    "acao" to if (realizada) "toma confirmada" else "toma não realizada",
+                    "entidade" to "tomas",
+                    "idEntidade" to toma.id
+                )
+            )
+            Unit
+        }.await()
+
+        RegistoTomaPendente.cancelarTrabalho(context, utente, toma.id)
+        NotificationManagerCompat.from(context).cancel(TomaAcoes.idNotificacao(toma.id))
+    }
+
+    suspend fun adiarToma(toma: TomaDeHoje, minutos: Int) {
+        require(TomaAcoes.OPCOES_ADIAR.any { it.first == minutos })
+        adiarTomaAte(
+            toma = toma,
+            instanteMillis = System.currentTimeMillis() + minutos * 60_000L,
+            acaoAuditoria = "toma adiada $minutos min"
+        )
+    }
+
+    suspend fun adiarTomaParaHora(toma: TomaDeHoje, hora: Int, minuto: Int) {
+        val horaTexto = String.format(java.util.Locale.ROOT, "%02d:%02d", hora.coerceIn(0, 23), minuto.coerceIn(0, 59))
+        adiarTomaAte(
+            toma = toma,
+            instanteMillis = TomaAcoes.proximoInstanteParaHora(hora, minuto),
+            acaoAuditoria = "toma adiada até $horaTexto"
+        )
+    }
+
+    private suspend fun adiarTomaAte(toma: TomaDeHoje, instanteMillis: Long, acaoAuditoria: String) {
+        val utente = sessaoAtual()
+        val user = db.collection("users").document(utente)
+        val tomaRef = user.collection("tomas").document(toma.id)
+        val medRef = user.collection("medicamentos").document(toma.medicamentoId)
+        val ate = Timestamp(Date(instanteMillis))
+
+        db.runTransaction { transacao ->
+            val atual = transacao.get(tomaRef)
+            val estadoAtual = atual.getString("estado")
+            val prevista = atual.getTimestamp("dataHoraPrevista")?.toDate()?.time
+            val passadoPendente = estadoAtual == "pendente" && prevista != null && prevista < System.currentTimeMillis()
+            val adiadaPendente = estadoAtual == "pendente" && atual.getTimestamp("dataHoraOriginal") != null
+            check(atual.exists() && (estadoAtual == "realizada" || estadoAtual == "nao_realizada" || passadoPendente || adiadaPendente))
+            val med = transacao.get(medRef)
+            check(med.exists() && med.getString("estado") != "removido")
+
+            val campos = mutableMapOf<String, Any>(
+                "estado" to "pendente",
+                "dataHoraPrevista" to ate,
+                "dataHoraRealizada" to FieldValue.delete(),
+                "notificadaEm" to FieldValue.delete(),
+                "alertaEm" to FieldValue.delete(),
+                "adiadaAte" to FieldValue.delete()
+            )
+            if (atual.getTimestamp("dataHoraOriginal") == null) {
+                atual.getTimestamp("dataHoraPrevista")?.let { campos["dataHoraOriginal"] = it }
+            }
+            transacao.update(tomaRef, campos)
+            transacao.update(medRef, "revisaoTomas", FieldValue.increment(1L))
+            transacao.set(
+                user.collection("auditoria").document(),
+                mapOf(
+                    "dataHora" to FieldValue.serverTimestamp(),
+                    "acao" to acaoAuditoria,
+                    "entidade" to "tomas",
+                    "idEntidade" to toma.id
+                )
+            )
+            Unit
+        }.await()
+
+        RegistoTomaPendente.cancelarTrabalho(context, utente, toma.id)
+        NotificationManagerCompat.from(context).cancel(TomaAcoes.idNotificacao(toma.id))
+    }
+
+    private fun sessaoAtual(): String {
+        check(uid != null && auth.currentUser?.uid == uid)
+        return uid
+    }
 }

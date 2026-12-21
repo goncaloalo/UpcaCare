@@ -100,6 +100,12 @@ internal object RegistoTomaPendente {
         WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(nomeTrabalho(uid, tomaId)).first()
             .any { !it.state.isFinished || it.state == WorkInfo.State.SUCCEEDED }
 
+    fun cancelarTrabalho(context: Context, uid: String, tomaId: String) {
+        val gestor = WorkManager.getInstance(context)
+        gestor.cancelUniqueWork(nomeTrabalho(uid, tomaId))
+        gestor.cancelUniqueWork("adiar-toma-$tomaId")
+    }
+
     private fun tagUtente(uid: String) = "registos-toma-utente:$uid"
     private fun nomeTrabalho(uid: String, tomaId: String) = "registar-toma:$uid:$tomaId"
 }

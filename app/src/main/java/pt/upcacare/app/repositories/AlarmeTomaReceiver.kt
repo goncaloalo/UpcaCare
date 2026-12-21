@@ -27,7 +27,7 @@ class AlarmeTomaReceiver : BroadcastReceiver() {
                     RegistoTomaPendente.aguardaSincronizacao(context, uid, tomaId)
                 ) return@launch
                 NotificacoesHelper.mostrarToma(context, uid, tomaId, nome, hora, "Hora da toma", mensagem)
-                if (Settings.canDrawOverlays(context)) {
+                if (NotificacoesHelper.sobreposicaoAtiva(context, uid) && Settings.canDrawOverlays(context)) {
                     runCatching { context.startActivity(NotificacoesHelper.intentAlarme(context, uid, tomaId, nome, hora, false)) }
                 }
                 withTimeoutOrNull(4_000) { TomaAcoes.registarAviso(uid, tomaId, mensagem) }

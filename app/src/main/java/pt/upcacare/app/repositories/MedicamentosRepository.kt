@@ -33,7 +33,8 @@ data class Toma(
     val prevista: Long?,
     val realizada: Long?,
     val estado: String,
-    val medicamentoNome: String? = null
+    val medicamentoNome: String? = null,
+    val adiada: Boolean = false
 )
 
 data class RegistoMedicamentos(
@@ -74,7 +75,8 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
                 (dados["dataHoraPrevista"] as? Timestamp)?.toDate()?.time,
                 (dados["dataHoraRealizada"] as? Timestamp)?.toDate()?.time,
                 estado,
-                dados["medicamentoNome"] as? String
+                dados["medicamentoNome"] as? String,
+                dados["dataHoraOriginal"] != null
             )
         }
     ) { medicamentos, tomas ->
@@ -300,24 +302,28 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
             val antes = medRef.get(Source.SERVER).await()
             val pendentes = user.collection("tomas")
                 .whereEqualTo("medicamentoId", medicamentoId)
-                .whereEqualTo("estado", "pendente")
-                .limit((TOMAS_POR_LOTE + 1).toLong())
                 .get(Source.SERVER).await()
+                .documents
+                .filter { it.getString("estado") == "pendente" }
 
             val removido = db.runTransaction { transacao ->
                 val atual = transacao.get(medRef)
+                if (!atual.exists()) return@runTransaction true
                 // Repetir a consulta se outro dispositivo gerou ou confirmou tomas.
                 if (atual.getTimestamp("tomasGeradasAte") != antes.getTimestamp("tomasGeradasAte") ||
                     atual.getLong("revisaoTomas") != antes.getLong("revisaoTomas")
                 ) return@runTransaction false
 
-                pendentes.documents.take(TOMAS_POR_LOTE).forEach {
-                    transacao.update(it.reference, "estado", "cancelada")
+                pendentes.take(TOMAS_POR_LOTE).forEach {
+                    transacao.update(it.reference, "estado", "nao_realizada")
                 }
 
-                val ultimoLote = pendentes.size() <= TOMAS_POR_LOTE
-                transacao.update(medRef, "revisaoTomas", FieldValue.increment(1L))
-                if (ultimoLote) transacao.update(medRef, "estado", "removido")
+                val ultimoLote = pendentes.size <= TOMAS_POR_LOTE
+                val atualizacoes = mutableMapOf<String, Any>(
+                    "revisaoTomas" to FieldValue.increment(1L)
+                )
+                if (ultimoLote) atualizacoes["estado"] = "removido"
+                transacao.update(medRef, atualizacoes)
                 ultimoLote
             }.await()
         } while (!removido)

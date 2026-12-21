@@ -61,6 +61,56 @@ object TomaAcoes {
         NotificationManagerCompat.from(context).cancel(idNotificacao(tomaId))
     }
 
+    fun proximoInstanteParaHora(
+        hora: Int,
+        minuto: Int,
+        agoraMillis: Long = System.currentTimeMillis()
+    ): Long {
+        val alvo = java.util.Calendar.getInstance().apply {
+            timeInMillis = agoraMillis
+            set(java.util.Calendar.HOUR_OF_DAY, hora.coerceIn(0, 23))
+            set(java.util.Calendar.MINUTE, minuto.coerceIn(0, 59))
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        if (alvo.timeInMillis <= agoraMillis) {
+            alvo.add(java.util.Calendar.DAY_OF_MONTH, 1)
+        }
+        return alvo.timeInMillis
+    }
+
+    suspend fun adiarParaHora(context: Context, uid: String, tomaId: String, hora: Int, minuto: Int) {
+        check(FirebaseAuth.getInstance().currentUser?.uid == uid)
+        check(!RegistoTomaPendente.aguardaSincronizacao(context, uid, tomaId))
+        val db = FirebaseFirestore.getInstance()
+        val user = db.collection("users").document(uid)
+        val ref = user.collection("tomas").document(tomaId)
+        val ate = Timestamp(java.util.Date(proximoInstanteParaHora(hora, minuto)))
+        val horaTexto = String.format(java.util.Locale.ROOT, "%02d:%02d", hora.coerceIn(0, 23), minuto.coerceIn(0, 59))
+        db.runTransaction { transacao ->
+            val toma = transacao.get(ref)
+            check(toma.getString("estado") == "pendente")
+            val campos = mutableMapOf<String, Any>(
+                "dataHoraPrevista" to ate,
+                "notificadaEm" to FieldValue.delete(),
+                "alertaEm" to FieldValue.delete(),
+                "adiadaAte" to FieldValue.delete()
+            )
+            if (toma.getTimestamp("dataHoraOriginal") == null) {
+                toma.getTimestamp("dataHoraPrevista")?.let { campos["dataHoraOriginal"] = it }
+            }
+            transacao.update(ref, campos)
+            transacao.set(user.collection("auditoria").document(), mapOf(
+                "dataHora" to FieldValue.serverTimestamp(),
+                "acao" to "toma adiada até $horaTexto",
+                "entidade" to "tomas",
+                "idEntidade" to tomaId
+            ))
+            Unit
+        }.await()
+        NotificationManagerCompat.from(context).cancel(idNotificacao(tomaId))
+    }
+
     // Chamado quando o alarme dispara: marca a toma como avisada e guarda o aviso no histórico (RF23).
     suspend fun registarAviso(uid: String, tomaId: String, mensagem: String) {
         if (FirebaseAuth.getInstance().currentUser?.uid != uid) return

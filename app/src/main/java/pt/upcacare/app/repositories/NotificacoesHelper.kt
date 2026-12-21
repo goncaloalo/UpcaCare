@@ -1,13 +1,17 @@
 package pt.upcacare.app.repositories
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -16,6 +20,8 @@ import pt.upcacare.app.MainActivity
 object NotificacoesHelper {
     private const val CANAL_ID = "upcacare-lembretes"
     private const val CANAL_TOMAS_ID = "upcacare-tomas"
+    private const val CANAL_TOMAS_BANNER_ID = "upcacare-tomas-banner"
+    private const val PREFS_NOTIFICACOES = "preferencias_notificacoes"
     const val EXTRA_UTENTE_ID = "toma_utente_id"
     const val EXTRA_TOMA_ID = "toma_id"
     const val EXTRA_NOME = "toma_nome"
@@ -42,6 +48,25 @@ object NotificacoesHelper {
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                 }
             )
+            gestor.createNotificationChannel(
+                NotificationChannel(
+                    CANAL_TOMAS_BANNER_ID,
+                    "Avisos de toma (notificação flutuante)",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Notificação flutuante para tomar o medicamento, sem abrir o ecrã de alarme por cima"
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 300, 150, 300)
+                    setSound(
+                        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                }
+            )
         }
     }
 
@@ -50,11 +75,28 @@ object NotificacoesHelper {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val gestor = context.getSystemService(NotificationManager::class.java)
         gestor.activeNotifications
-            .filter { it.notification.channelId == CANAL_TOMAS_ID && it.id !in idsPendentes }
+            .filter {
+                (it.notification.channelId == CANAL_TOMAS_ID ||
+                    it.notification.channelId == CANAL_TOMAS_BANNER_ID) &&
+                    it.id !in idsPendentes
+            }
             .forEach { gestor.cancel(it.id) }
     }
 
     // Android 14+: a permissão de ecrã inteiro pode ter de ser dada nas definições da aplicação.
+    private fun chaveSobreposicao(uid: String) = "sobreposicao_alarme_$uid"
+
+    fun sobreposicaoAtiva(context: Context, uid: String): Boolean =
+        context.getSharedPreferences(PREFS_NOTIFICACOES, Context.MODE_PRIVATE)
+            .getBoolean(chaveSobreposicao(uid), true)
+
+    fun definirSobreposicaoAtiva(context: Context, uid: String, ativa: Boolean) {
+        context.getSharedPreferences(PREFS_NOTIFICACOES, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(chaveSobreposicao(uid), ativa)
+            .apply()
+    }
+
     fun podeUsarEcraInteiro(context: Context): Boolean =
         Build.VERSION.SDK_INT < 34 ||
             context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
@@ -95,7 +137,10 @@ object NotificacoesHelper {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val notificacao = NotificationCompat.Builder(context, CANAL_TOMAS_ID)
+        criarCanal(context)
+        val usarSobreposicao = sobreposicaoAtiva(context, uid)
+        val canalId = if (usarSobreposicao) CANAL_TOMAS_ID else CANAL_TOMAS_BANNER_ID
+        val notificacaoBuilder = NotificationCompat.Builder(context, canalId)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(titulo)
             .setContentText(texto)
@@ -103,14 +148,26 @@ object NotificacoesHelper {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setVibrate(longArrayOf(0, 300, 150, 300))
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
+            .setOnlyAlertOnce(false)
             .setOngoing(true)          // não desaparece ao deslizar
             .setAutoCancel(false)
-            .setFullScreenIntent(abrirAlarme(false, 1), true)
             .setContentIntent(abrirAlarme(false, 2))
             .addAction(0, "Tomei", acaoToma(AcaoTomaReceiver.TOMEI))
             .addAction(0, "Adiar", abrirAlarme(true, 3))
             .addAction(0, "Não tomei", acaoToma(AcaoTomaReceiver.NAO_TOMEI))
-            .build()
+        // Com o ecrã desbloqueado, setFullScreenIntent força a notificação flutuante (heads-up)
+        // com Tomei / Adiar / Não tomei, sem abrir o ecrã de alarme por cima das outras apps.
+        val powerManager = context.getSystemService(PowerManager::class.java)
+        val keyguardManager = context.getSystemService(KeyguardManager::class.java)
+        val ecraDesbloqueado = powerManager.isInteractive && !keyguardManager.isKeyguardLocked
+        if (usarSobreposicao || ecraDesbloqueado) {
+            notificacaoBuilder.setFullScreenIntent(abrirAlarme(false, 1), true)
+        }
+        val notificacao = notificacaoBuilder.build()
         try {
             NotificationManagerCompat.from(context).notify(id, notificacao)
         } catch (_: SecurityException) {

@@ -15,6 +15,7 @@ class AlertasViewModel @Inject constructor(
     private val auth: FirebaseAuth
 ) : ViewModel() {
     private val utenteId = auth.currentUser?.uid
+    val uid: String? get() = utenteId
     val temSessao = utenteId != null
 
     val registo = utenteId?.let(repositorio::observar)?.catch {
