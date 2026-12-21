@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
@@ -74,12 +77,15 @@ import pt.upcacare.app.repositories.AlarmesTomas
 import pt.upcacare.app.repositories.NotificacoesHelper
 import pt.upcacare.app.repositories.NotificacoesWorker
 import pt.upcacare.app.ui.alertas.AlertasView
+import pt.upcacare.app.ui.assistente.AssistenteView
+import pt.upcacare.app.ui.assistente.AtalhoAssistente
 import pt.upcacare.app.ui.calendario.CalendarioView
 import pt.upcacare.app.ui.components.MyTopBar
 import pt.upcacare.app.ui.exames.ExamesView
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import pt.upcacare.app.ui.home.HomeView
 import pt.upcacare.app.ui.home.HomeViewModel
+import pt.upcacare.app.ui.login.AssistantIcon
 import pt.upcacare.app.ui.login.LoginView
 import pt.upcacare.app.ui.medicamentos.AdicionarMedicamentoView
 import pt.upcacare.app.ui.medicamentos.MedicamentosView
@@ -127,6 +133,8 @@ class MainActivity : ComponentActivity() {
                 UpcaCareTheme { protecao.Desbloquear() }
             }
             val navController = rememberNavController()
+            val pagerState = rememberPagerState(initialPage = 0) { ITENS_NAVEGACAO.size }
+            val uiScope = rememberCoroutineScope()
             var title by remember { mutableStateOf("UpcaCare") }
             var isBaseScreen by remember { mutableStateOf(true) }
             var rotaComVoltar by rememberSaveable { mutableStateOf<String?>(null) }
@@ -154,25 +162,28 @@ class MainActivity : ComponentActivity() {
                                     containerColor = Color.White,
                                     tonalElevation = 0.dp
                                 ) {
-                                    ITENS_NAVEGACAO.forEach { item ->
+                                    ITENS_NAVEGACAO.forEachIndexed { index, item ->
+                                        val selecionado = if (rotaAtual == Screen.Home.route) {
+                                            pagerState.currentPage == index
+                                        } else {
+                                            rotaAtual == item.screen.route
+                                        }
                                         NavigationBarItem(
-                                            selected = rotaAtual == item.screen.route,
+                                            selected = selecionado,
                                             onClick = {
                                                 rotaComVoltar = null
-                                                if (item.screen == Screen.Home) {
-                                                    // Volta ao início que já está na pilha; se não estiver, navega para ele
+                                                if (item.screen == Screen.Medicamentos) {
+                                                    AtualizarTomasWorker.agendar(this@MainActivity)
+                                                }
+                                                if (rotaAtual == Screen.Home.route) {
+                                                    if (pagerState.currentPage != index) {
+                                                        uiScope.launch { pagerState.animateScrollToPage(index) }
+                                                    }
+                                                } else {
                                                     if (!navController.popBackStack(Screen.Home.route, false)) {
                                                         navController.navigate(Screen.Home.route) { launchSingleTop = true }
                                                     }
-                                                } else {
-                                                    if (item.screen == Screen.Medicamentos) {
-                                                        AtualizarTomasWorker.agendar(this@MainActivity)
-                                                    }
-                                                    navController.navigate(item.screen.route) {
-                                                        popUpTo(Screen.Home.route) { saveState = true }
-                                                        launchSingleTop = true
-                                                        restoreState = true
-                                                    }
+                                                    uiScope.launch { pagerState.scrollToPage(index) }
                                                 }
                                             },
                                             colors = NavigationBarItemDefaults.colors(
@@ -187,7 +198,7 @@ class MainActivity : ComponentActivity() {
                                                 Text(
                                                     item.rotulo,
                                                     fontSize = 11.sp,
-                                                    fontWeight = if (rotaAtual == item.screen.route) FontWeight.SemiBold else FontWeight.Medium
+                                                    fontWeight = if (selecionado) FontWeight.SemiBold else FontWeight.Medium
                                                 )
                                             }
                                         )
@@ -202,7 +213,7 @@ class MainActivity : ComponentActivity() {
                                 navController = navController,
                                 title = title,
                                 isBaseScreen = isBaseScreen,
-                                showBrand = rotaAtual == Screen.Home.route,
+                                showBrand = rotaAtual == Screen.Home.route && pagerState.currentPage == 0,
                                 actions = topBarActions
                             )
                         }
@@ -333,8 +344,22 @@ class MainActivity : ComponentActivity() {
                                     }
                                 )
                             }
-                            topBarActions = {
-                                IconButton(onClick = { navController.navigate(Screen.Alertas.route) }) {
+                            val homeActions: @Composable () -> Unit = {
+                                IconButton(
+                                    onClick = { navController.navigate(Screen.Assistente.route) },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = AssistantIcon,
+                                        contentDescription = "Assistente virtual",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { navController.navigate(Screen.Alertas.route) },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
                                     Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Filled.Notifications,
@@ -364,7 +389,10 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                                IconButton(onClick = { navController.navigate("mais") }) {
+                                IconButton(
+                                    onClick = { navController.navigate("mais") },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
                                     Icon(
                                         imageVector = Icons.Filled.Settings,
                                         contentDescription = "Mais",
@@ -373,22 +401,83 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
-                            HomeView(
-                                onStock = { navController.navigate("mais/stock") },
-                                onReceitas = { navController.navigate("mais/receitas") },
-                                onExames = {
-                                    rotaComVoltar = Screen.Exames.route
-                                    navController.navigate(Screen.Exames.route)
-                                },
-                                onMedicamentos = {
-                                    rotaComVoltar = Screen.Medicamentos.route
-                                    AtualizarTomasWorker.agendar(this@MainActivity)
-                                    navController.navigate(Screen.Medicamentos.route)
-                                },
-                                onCalendario = { navController.navigate(Screen.Calendario.route) },
-                                onAlertas = { navController.navigate(Screen.Alertas.route) },
-                                onPerfil = { navController.navigate(Screen.Profile.route) }
-                            )
+                            LaunchedEffect(pagerState.currentPage, alertasPorLer) {
+                                isBaseScreen = true
+                                when (pagerState.currentPage) {
+                                    0 -> {
+                                        title = "UpcaCare"
+                                        topBarActions = homeActions
+                                    }
+                                    1 -> {
+                                        title = "Medicamentos"
+                                        topBarActions = {}
+                                        AtualizarTomasWorker.agendar(this@MainActivity)
+                                    }
+                                    2 -> {
+                                        title = "Calendário"
+                                        topBarActions = {}
+                                    }
+                                    3 -> {
+                                        title = "Exames"
+                                        topBarActions = {}
+                                    }
+                                    4 -> {
+                                        title = "O meu perfil"
+                                        topBarActions = {}
+                                    }
+                                }
+                            }
+                            BackHandler(enabled = pagerState.currentPage != 0) {
+                                uiScope.launch { pagerState.animateScrollToPage(0) }
+                            }
+                            val realizarLogout: () -> Unit = {
+                                uiScope.launch {
+                                    // RF03 – regista o logout na auditoria antes de terminar a sessão.
+                                    Firebase.auth.currentUser?.uid?.let { uid ->
+                                        withTimeoutOrNull(3000) {
+                                            AuditoriaRepository(FirebaseFirestore.getInstance())
+                                                .registar(uid, "logout", "users", uid)
+                                        }
+                                    }
+                                    Firebase.auth.signOut()
+                                    rotaComVoltar = null
+                                    pagerState.scrollToPage(0)
+                                    pt.upcacare.app.widget.WidgetTomas.limpar(this@MainActivity)
+                                    navController.navigate(Screen.Login.route) {
+                                        popUpTo(0) { inclusive = true }
+                                    }
+                                }
+                            }
+                            HorizontalPager(
+                                state = pagerState,
+                                beyondViewportPageCount = 1,
+                                modifier = Modifier.fillMaxSize()
+                            ) { pagina ->
+                                when (pagina) {
+                                    0 -> HomeView(
+                                        onStock = { navController.navigate("mais/stock") },
+                                        onReceitas = { navController.navigate("mais/receitas") },
+                                        onExames = {
+                                            rotaComVoltar = Screen.Exames.route
+                                            navController.navigate(Screen.Exames.route)
+                                        },
+                                        onMedicamentos = {
+                                            rotaComVoltar = Screen.Medicamentos.route
+                                            AtualizarTomasWorker.agendar(this@MainActivity)
+                                            navController.navigate(Screen.Medicamentos.route)
+                                        },
+                                        onCalendario = { uiScope.launch { pagerState.animateScrollToPage(2) } },
+                                        onAlertas = { navController.navigate(Screen.Alertas.route) },
+                                        onPerfil = { uiScope.launch { pagerState.animateScrollToPage(4) } }
+                                    )
+                                    1 -> MedicamentosView(
+                                        onAdicionar = { navController.navigate(Screen.AdicionarMedicamento.route) }
+                                    )
+                                    2 -> CalendarioView()
+                                    3 -> ExamesView()
+                                    4 -> ProfileView(onLogout = realizarLogout)
+                                }
+                            }
                         }
                         composable("mais") {
                             title = "Mais"
@@ -403,6 +492,31 @@ class MainActivity : ComponentActivity() {
                                 topBarActions = {}
                                 ferramenta.conteudo()
                             }
+                        }
+                        composable(route = Screen.Assistente.route) {
+                            title = "Assistente virtual"
+                            isBaseScreen = false
+                            topBarActions = {}
+                            AssistenteView(
+                                onAtalho = { atalho ->
+                                    when (atalho) {
+                                        AtalhoAssistente.MEDICAMENTOS -> {
+                                            rotaComVoltar = Screen.Medicamentos.route
+                                            AtualizarTomasWorker.agendar(this@MainActivity)
+                                            navController.navigate(Screen.Medicamentos.route)
+                                        }
+                                        AtalhoAssistente.EXAMES -> {
+                                            rotaComVoltar = Screen.Exames.route
+                                            navController.navigate(Screen.Exames.route)
+                                        }
+                                        AtalhoAssistente.CALENDARIO -> navController.navigate(Screen.Calendario.route)
+                                        AtalhoAssistente.ALERTAS -> navController.navigate(Screen.Alertas.route)
+                                        AtalhoAssistente.STOCK -> navController.navigate("mais/stock")
+                                        AtalhoAssistente.RECEITAS -> navController.navigate("mais/receitas")
+                                        AtalhoAssistente.ESTATISTICAS -> navController.navigate("mais/adesao")
+                                    }
+                                }
+                            )
                         }
                         composable(route = Screen.Calendario.route) {
                             isBaseScreen = true
@@ -496,6 +610,7 @@ sealed class Screen(val route: String) {
     object AdicionarMedicamento : Screen("adicionar-medicamento")
     object Profile : Screen("profile")
     object Alertas : Screen("alertas")
+    object Assistente : Screen("assistente")
     object Calendario : Screen("calendario")
 }
 
