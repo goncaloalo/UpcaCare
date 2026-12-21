@@ -8,3 +8,7 @@ local.properties
 *.keystore
 .env
 .env.*
+functions/node_modules/
+functions/.secret.local
+firebase-debug.log
+firebase-debug.*.log

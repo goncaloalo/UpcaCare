@@ -4,6 +4,8 @@ import android.content.Context
 import pt.upcacare.app.repositories.EstadoRegistoToma
 import androidx.lifecycle.ViewModel
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.functions.FirebaseFunctions
+import kotlinx.coroutines.tasks.await
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.catch
@@ -34,6 +36,16 @@ class MedicamentosViewModel @Inject constructor(
 
     suspend fun sugerirMedicamentos(termo: String): List<String> =
         infomedSugestoes.pesquisar(termo)
+
+    suspend fun pesquisarRegistoEan(ean: String): String? {
+        sessaoAtual()
+        val resultado = FirebaseFunctions.getInstance("europe-west1")
+            .getHttpsCallable("consultaMedicamentoEan")
+            .call(mapOf("ean" to ean))
+            .await()
+        return ((resultado.getData() as? Map<*, *>)?.get("registo") as? String)
+            ?.takeIf { it.matches(Regex("[0-9]{7}")) }
+    }
 
     suspend fun adicionar(
         nome: String,
