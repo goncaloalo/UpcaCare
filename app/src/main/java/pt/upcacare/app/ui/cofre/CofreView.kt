@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,9 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,14 +30,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import pt.upcacare.app.ui.components.UpcaCard
+import pt.upcacare.app.ui.components.UpcaPrimaryButton
+import pt.upcacare.app.ui.components.UpcaStatusBadge
+import pt.upcacare.app.ui.theme.UpcaBackground
+import pt.upcacare.app.ui.theme.UpcaBlue
+import pt.upcacare.app.ui.theme.UpcaBlueSoft
+import pt.upcacare.app.ui.theme.UpcaError
+import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaTeal
+import pt.upcacare.app.ui.theme.UpcaTealSoft
+import pt.upcacare.app.ui.theme.UpcaTitle
 
 @Composable
 fun CofreView() {
@@ -51,7 +65,7 @@ fun CofreView() {
 
     val conta = uid
     if (conta == null) {
-        Text("Inicie sessão para aceder ao cofre.", Modifier.padding(16.dp))
+        Text("Inicie sessão para aceder ao cofre.", Modifier.padding(20.dp), color = UpcaMuted)
     } else {
         key(conta) {
             CofreConta(conta, auth)
@@ -127,14 +141,17 @@ private fun CofreConta(uid: String, auth: FirebaseAuth) {
 
     val podeAlterar = !ocupado && !importacaoPendente && exportacaoPendente == null
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(UpcaBackground),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                UpcaPrimaryButton(
                     enabled = podeAlterar,
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         importacaoPendente = true
                         try {
@@ -144,27 +161,51 @@ private fun CofreConta(uid: String, auth: FirebaseAuth) {
                             mensagem = "O seletor de ficheiros está indisponível."
                         }
                     }
-                ) { Text("Importar documento") }
-                Text("PDF ou imagem até 20 MB. Os documentos ficam neste dispositivo.")
-                if (ocupado) CircularProgressIndicator()
-                mensagem?.let { Text(it) }
-                if (lista?.temErros == true) Text("Alguns documentos não puderam ser lidos.")
+                ) { Text("Importar documento", fontWeight = FontWeight.Medium) }
+                Text(
+                    "PDF ou imagem até 20 MB. Os documentos ficam neste dispositivo.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = UpcaMuted
+                )
+                if (ocupado) CircularProgressIndicator(color = UpcaBlue)
+                mensagem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = UpcaTitle) }
+                if (lista?.temErros == true) {
+                    Text("Alguns documentos não puderam ser lidos.", style = MaterialTheme.typography.bodySmall, color = UpcaError)
+                }
                 if (lista?.documentos?.isEmpty() == true && lista?.temErros == false) {
-                    Text("O cofre está vazio.")
+                    UpcaCard(Modifier.fillMaxWidth()) {
+                        Text(
+                            "O cofre está vazio.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = UpcaMuted,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
                 }
                 if (lista == null && !ocupado && mensagem != null) {
                     TextButton(onClick = { executar("Não foi possível carregar o cofre.") }) {
-                        Text("Tentar novamente")
+                        Text("Tentar novamente", color = UpcaBlue, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
         items(lista?.documentos.orEmpty(), key = { it.id }) { documento ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(documento.nome, style = MaterialTheme.typography.titleMedium)
-                    Text(if (documento.tipo == "application/pdf") "PDF" else "Imagem")
-                    Row {
+            val isPdf = documento.tipo == "application/pdf"
+            UpcaCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(documento.nome, style = MaterialTheme.typography.titleMedium, color = UpcaTitle, modifier = Modifier.weight(1f))
+                        UpcaStatusBadge(
+                            text = if (isPdf) "PDF" else "Imagem",
+                            textColor = if (isPdf) UpcaBlue else UpcaTeal,
+                            containerColor = if (isPdf) UpcaBlueSoft else UpcaTealSoft
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                         TextButton(
                             enabled = podeAlterar,
                             onClick = {
@@ -181,9 +222,9 @@ private fun CofreConta(uid: String, auth: FirebaseAuth) {
                                     mensagem = "O seletor de ficheiros está indisponível."
                                 }
                             }
-                        ) { Text("Exportar") }
+                        ) { Text("Exportar", color = UpcaBlue, fontWeight = FontWeight.SemiBold) }
                         TextButton(enabled = podeAlterar, onClick = { paraApagar = documento }) {
-                            Text("Apagar")
+                            Text("Apagar", color = UpcaError, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -193,19 +234,24 @@ private fun CofreConta(uid: String, auth: FirebaseAuth) {
 
     paraApagar?.let { documento ->
         AlertDialog(
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
             onDismissRequest = { paraApagar = null },
             title = { Text("Apagar documento?") },
             text = { Text(documento.nome) },
             confirmButton = {
-                TextButton(onClick = {
-                    paraApagar = null
-                    executar("Não foi possível apagar o documento.", "Documento apagado.") {
-                        cofre.apagar(documento.id)
+                UpcaPrimaryButton(
+                    containerColor = UpcaError,
+                    onClick = {
+                        paraApagar = null
+                        executar("Não foi possível apagar o documento.", "Documento apagado.") {
+                            cofre.apagar(documento.id)
+                        }
                     }
-                }) { Text("Apagar") }
+                ) { Text("Apagar") }
             },
             dismissButton = {
-                TextButton(onClick = { paraApagar = null }) { Text("Cancelar") }
+                TextButton(onClick = { paraApagar = null }) { Text("Cancelar", color = UpcaMuted) }
             }
         )
     }

@@ -4,6 +4,7 @@ import android.app.DatePickerDialog
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,9 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,8 +23,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import pt.upcacare.app.ui.components.UpcaCard
+import pt.upcacare.app.ui.components.UpcaPrimaryButton
+import pt.upcacare.app.ui.components.UpcaSecondaryButton
+import pt.upcacare.app.ui.theme.UpcaBackground
+import pt.upcacare.app.ui.theme.UpcaError
+import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaTitle
 import java.util.Calendar
 
 @Composable
@@ -53,36 +60,57 @@ fun RelatorioView() {
     val periodo = runCatching { criarPeriodo(inicio, fim) }.getOrNull()
 
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .background(UpcaBackground)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Relatório de saúde", style = MaterialTheme.typography.headlineSmall)
-        Text("Exporta as tomas e os exames do período escolhido.")
-        OutlinedButton(
-            onClick = { escolherData(context, inicio) { inicio = it } },
-            enabled = !estado.ocupado,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("De ${formatarData(inicio)}")
+        Text("Relatório de saúde", style = MaterialTheme.typography.headlineSmall, color = UpcaTitle)
+        UpcaCard(Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    "Exporta as tomas e os exames do período escolhido.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = UpcaMuted
+                )
+                UpcaSecondaryButton(
+                    onClick = { escolherData(context, inicio) { inicio = it } },
+                    enabled = !estado.ocupado,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("De ${formatarData(inicio)}", fontWeight = FontWeight.Medium)
+                }
+                UpcaSecondaryButton(
+                    onClick = { escolherData(context, fim) { fim = it } },
+                    enabled = !estado.ocupado,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Até ${formatarData(fim)}", fontWeight = FontWeight.Medium)
+                }
+                if (periodo == null) {
+                    Text(
+                        "A data final tem de ser igual ou posterior à inicial.",
+                        color = UpcaError,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
         }
-        OutlinedButton(
-            onClick = { escolherData(context, fim) { fim = it } },
-            enabled = !estado.ocupado,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Até ${formatarData(fim)}")
-        }
-        if (periodo == null) {
-            Text("A data final tem de ser igual ou posterior à inicial.", color = MaterialTheme.colorScheme.error)
-        }
-        Button(
+        UpcaPrimaryButton(
             onClick = { periodo?.let(viewModel::preparar) },
             enabled = periodo != null && !estado.ocupado,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(if (estado.ocupado) "A exportar…" else "Exportar PDF")
+            Text(if (estado.ocupado) "A exportar…" else "Exportar PDF", fontWeight = FontWeight.Medium)
         }
-        estado.mensagem?.let { Text(it) }
+        estado.mensagem?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = UpcaMuted)
+        }
     }
 }
 

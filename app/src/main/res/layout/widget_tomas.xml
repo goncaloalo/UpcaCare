@@ -11,7 +11,7 @@
         android:layout_height="wrap_content"
         android:layout_marginBottom="4dp"
         android:text="@string/widget_tomas_titulo"
-        android:textColor="#132D34"
+        android:textColor="#0057B8"
         android:textSize="16sp"
         android:textStyle="bold" />
 

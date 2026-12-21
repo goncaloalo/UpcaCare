@@ -1,5 +1,6 @@
 package pt.upcacare.app.ui.emergencia
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,10 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,11 +25,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import pt.upcacare.app.ui.components.UpcaCard
+import pt.upcacare.app.ui.components.UpcaControlShape
+import pt.upcacare.app.ui.components.UpcaPrimaryButton
+import pt.upcacare.app.ui.components.UpcaSecondaryButton
+import pt.upcacare.app.ui.components.upcaTextFieldColors
+import pt.upcacare.app.ui.theme.UpcaBackground
+import pt.upcacare.app.ui.theme.UpcaBlue
+import pt.upcacare.app.ui.theme.UpcaBorder
+import pt.upcacare.app.ui.theme.UpcaError
+import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaTitle
 
 @Composable
 fun EmergenciaView() {
@@ -37,6 +49,8 @@ fun EmergenciaView() {
     val estado by viewModel.estado.collectAsState()
     var rascunho by remember(estado.cartao) { mutableStateOf(estado.cartao) }
     val donoDoCiclo = LocalLifecycleOwner.current
+    val fieldColors = upcaTextFieldColors()
+
     DisposableEffect(donoDoCiclo, viewModel) {
         val observador = LifecycleEventObserver { _, evento ->
             if (evento == Lifecycle.Event.ON_STOP) viewModel.ocultar()
@@ -49,84 +63,128 @@ fun EmergenciaView() {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .background(UpcaBackground)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Cartão de emergência", style = MaterialTheme.typography.headlineSmall)
+        Text("Cartão de emergência", style = MaterialTheme.typography.headlineSmall, color = UpcaTitle)
         if (estado.visivel) {
             CartaoVisivel(estado, viewModel::ocultar)
         } else {
-            Text("Os dados ficam neste dispositivo e o cartão só é mostrado quando o abres.")
-            OutlinedTextField(
-                value = rascunho.alergias,
-                onValueChange = { rascunho = rascunho.copy(alergias = it) },
-                label = { Text("Alergias") },
-                enabled = !estado.ocupado,
-                modifier = Modifier.fillMaxWidth()
+            Text(
+                "Os dados ficam neste dispositivo e o cartão só é mostrado quando o abres.",
+                style = MaterialTheme.typography.bodySmall,
+                color = UpcaMuted
             )
-            OutlinedTextField(
-                value = rascunho.condicoes,
-                onValueChange = { rascunho = rascunho.copy(condicoes = it) },
-                label = { Text("Condições de saúde") },
-                enabled = !estado.ocupado,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = rascunho.contacto,
-                onValueChange = { rascunho = rascunho.copy(contacto = it) },
-                label = { Text("Contacto de emergência") },
-                enabled = !estado.ocupado,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().toggleable(
-                    value = rascunho.incluirMedicacao,
-                    enabled = !estado.ocupado,
-                    role = Role.Checkbox,
-                    onValueChange = { rascunho = rascunho.copy(incluirMedicacao = it) }
-                ).padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Checkbox(checked = rascunho.incluirMedicacao, onCheckedChange = null, enabled = !estado.ocupado)
-                Text("Autorizo a apresentação da minha medicação ativa no cartão.")
+            UpcaCard(Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = rascunho.alergias,
+                        onValueChange = { rascunho = rascunho.copy(alergias = it) },
+                        label = { Text("Alergias") },
+                        enabled = !estado.ocupado,
+                        shape = UpcaControlShape,
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = rascunho.condicoes,
+                        onValueChange = { rascunho = rascunho.copy(condicoes = it) },
+                        label = { Text("Condições de saúde") },
+                        enabled = !estado.ocupado,
+                        shape = UpcaControlShape,
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = rascunho.contacto,
+                        onValueChange = { rascunho = rascunho.copy(contacto = it) },
+                        label = { Text("Contacto de emergência") },
+                        enabled = !estado.ocupado,
+                        shape = UpcaControlShape,
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = rascunho.incluirMedicacao,
+                                enabled = !estado.ocupado,
+                                role = Role.Checkbox,
+                                onValueChange = { rascunho = rascunho.copy(incluirMedicacao = it) }
+                            )
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = rascunho.incluirMedicacao, onCheckedChange = null, enabled = !estado.ocupado)
+                        Text(
+                            "Autorizo a apresentação da minha medicação ativa no cartão.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = UpcaTitle
+                        )
+                    }
+                }
             }
-            Button(
+            UpcaPrimaryButton(
                 onClick = { viewModel.guardar(rascunho) },
                 enabled = !estado.ocupado && rascunho.normalizado() != estado.cartao,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Guardar alterações")
+                Text("Guardar alterações", fontWeight = FontWeight.Medium)
             }
-            OutlinedButton(
+            UpcaSecondaryButton(
                 onClick = viewModel::mostrar,
+                contentColor = UpcaBlue,
                 enabled = !estado.ocupado && rascunho.normalizado() == estado.cartao,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Mostrar cartão")
+                Text("Mostrar cartão", fontWeight = FontWeight.Medium)
             }
         }
-        estado.aviso?.let { Text(it) }
+        estado.aviso?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = UpcaMuted)
+        }
     }
 }
 
 @Composable
 private fun CartaoVisivel(estado: EstadoEmergencia, ocultar: () -> Unit) {
-    CampoCartao("Alergias", estado.cartao.alergias)
-    CampoCartao("Condições de saúde", estado.cartao.condicoes)
-    CampoCartao("Contacto de emergência", estado.cartao.contacto)
-    if (estado.cartao.incluirMedicacao && estado.medicacao.isNotEmpty()) {
-        CampoCartao("Medicação ativa", estado.medicacao.joinToString("\n"))
+    UpcaCard(
+        modifier = Modifier.fillMaxWidth(),
+        borderColor = UpcaError.copy(alpha = 0.35f)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            CampoCartao("Alergias", estado.cartao.alergias)
+            HorizontalDivider(color = UpcaBorder)
+            CampoCartao("Condições de saúde", estado.cartao.condicoes)
+            HorizontalDivider(color = UpcaBorder)
+            CampoCartao("Contacto de emergência", estado.cartao.contacto)
+            if (estado.cartao.incluirMedicacao && estado.medicacao.isNotEmpty()) {
+                HorizontalDivider(color = UpcaBorder)
+                CampoCartao("Medicação ativa", estado.medicacao.joinToString("\n"))
+            }
+        }
     }
-    Button(onClick = ocultar, modifier = Modifier.fillMaxWidth()) {
-        Text("Ocultar cartão")
+    UpcaPrimaryButton(onClick = ocultar, modifier = Modifier.fillMaxWidth()) {
+        Text("Ocultar cartão", fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable
 private fun CampoCartao(titulo: String, valor: String) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(titulo, style = MaterialTheme.typography.titleMedium)
-        Text(valor.ifBlank { "Por indicar" })
+        Text(titulo, style = MaterialTheme.typography.labelLarge, color = UpcaMuted)
+        Text(valor.ifBlank { "Por indicar" }, style = MaterialTheme.typography.bodyLarge, color = UpcaTitle)
     }
 }

@@ -1,14 +1,18 @@
 package pt.upcacare.app.ui.stock
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -21,11 +25,31 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import pt.upcacare.app.ui.components.UpcaCard
+import pt.upcacare.app.ui.components.UpcaControlShape
+import pt.upcacare.app.ui.components.UpcaPrimaryButton
+import pt.upcacare.app.ui.components.UpcaStatusBadge
+import pt.upcacare.app.ui.components.upcaTextFieldColors
+import pt.upcacare.app.ui.theme.UpcaBackground
+import pt.upcacare.app.ui.theme.UpcaBlue
+import pt.upcacare.app.ui.theme.UpcaBorder
+import pt.upcacare.app.ui.theme.UpcaError
+import pt.upcacare.app.ui.theme.UpcaErrorSoft
+import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSuccess
+import pt.upcacare.app.ui.theme.UpcaSuccessSoft
+import pt.upcacare.app.ui.theme.UpcaTabsBackground
+import pt.upcacare.app.ui.theme.UpcaTitle
+import pt.upcacare.app.ui.theme.UpcaWarning
+import pt.upcacare.app.ui.theme.UpcaWarningSoft
 
 @Composable
 fun ReceitasView() {
@@ -33,13 +57,30 @@ fun ReceitasView() {
     val estado by viewModel.estado.collectAsState(initial = null)
     var selecionada by remember { mutableStateOf<ReceitaMedicamento?>(null) }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(UpcaBackground)
+            .padding(horizontal = 20.dp, vertical = 16.dp)
+    ) {
         val atual = estado
         when {
-            atual == null -> CircularProgressIndicator()
-            atual.erro != null -> Text(atual.erro, color = MaterialTheme.colorScheme.error)
-            atual.receitas.isEmpty() -> Text("Adicione um medicamento para registar a receita.")
-            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            atual == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = UpcaBlue)
+            }
+            atual.erro != null -> Text(atual.erro, color = UpcaError, style = MaterialTheme.typography.bodyMedium)
+            atual.receitas.isEmpty() -> UpcaCard(Modifier.fillMaxWidth()) {
+                Text(
+                    "Adicione um medicamento para registar a receita.",
+                    color = UpcaMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+            else -> LazyColumn(
+                contentPadding = PaddingValues(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 items(atual.receitas, key = { it.id }) { receita ->
                     CartaoReceita(receita) { selecionada = receita }
                 }
@@ -58,15 +99,35 @@ fun ReceitasView() {
 private fun CartaoReceita(receita: ReceitaMedicamento, onEditar: () -> Unit) {
     val validade = receita.validade
     val hoje = diaLocal()
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val estado = if (validade != null) estadoReceita(validade, hoje) else null
+    UpcaCard(
+        Modifier.fillMaxWidth(),
+        borderColor = when (estado) {
+            ValidadeReceita.EXPIRADA -> UpcaError.copy(alpha = 0.35f)
+            ValidadeReceita.A_EXPIRAR -> UpcaWarning.copy(alpha = 0.35f)
+            else -> UpcaBorder
+        }
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val titulo = listOf(receita.nome, receita.dosagem).filter { it.isNotBlank() }.joinToString(" · ")
-            Text(titulo, style = MaterialTheme.typography.titleMedium)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(titulo, style = MaterialTheme.typography.titleMedium, color = UpcaTitle, modifier = Modifier.weight(1f))
+                when (estado) {
+                    null -> UpcaStatusBadge("Por registar", UpcaMuted, UpcaTabsBackground)
+                    ValidadeReceita.EXPIRADA -> UpcaStatusBadge("Expirada", UpcaError, UpcaErrorSoft)
+                    ValidadeReceita.A_EXPIRAR -> UpcaStatusBadge("A expirar", UpcaWarning, UpcaWarningSoft)
+                    else -> UpcaStatusBadge("Válida", UpcaSuccess, UpcaSuccessSoft)
+                }
+            }
             if (validade == null) {
-                Text("Validade por registar")
+                Text("Validade por registar", style = MaterialTheme.typography.bodySmall, color = UpcaMuted)
             } else {
-                Text("Válida até ${formatarDataReceita(validade)}")
-                val aviso = when (estadoReceita(validade, hoje)) {
+                Text("Válida até ${formatarDataReceita(validade)}", style = MaterialTheme.typography.bodySmall, color = UpcaMuted)
+                val aviso = when (estado) {
                     ValidadeReceita.EXPIRADA -> "Receita expirada. Peça a renovação."
                     ValidadeReceita.A_EXPIRAR -> if (validade == hoje) {
                         "A receita expira hoje."
@@ -75,10 +136,20 @@ private fun CartaoReceita(receita: ReceitaMedicamento, onEditar: () -> Unit) {
                     }
                     else -> null
                 }
-                aviso?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                aviso?.let {
+                    Text(
+                        it,
+                        color = if (estado == ValidadeReceita.EXPIRADA) UpcaError else UpcaWarning,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
-            TextButton(onClick = onEditar) {
-                Text(if (validade == null) "Registar validade" else "Atualizar validade")
+            TextButton(onClick = onEditar, contentPadding = PaddingValues(0.dp)) {
+                Text(
+                    if (validade == null) "Registar validade" else "Atualizar validade",
+                    color = UpcaBlue,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }
@@ -97,8 +168,10 @@ private fun EditarValidade(
     val validade = lerDataReceita(data.trim())
 
     AlertDialog(
+        containerColor = Color.White,
+        shape = RoundedCornerShape(20.dp),
         onDismissRequest = { if (!aGuardar) onFechar() },
-        title = { Text(receita.nome) },
+        title = { Text(receita.nome, style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -109,13 +182,15 @@ private fun EditarValidade(
                     singleLine = true,
                     enabled = !aGuardar,
                     isError = data.isNotBlank() && validade == null,
+                    shape = UpcaControlShape,
+                    colors = upcaTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
-                erro?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                erro?.let { Text(it, color = UpcaError, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
-            TextButton(
+            UpcaPrimaryButton(
                 enabled = !aGuardar && validade != null,
                 onClick = {
                     if (validade != null) {
@@ -138,7 +213,7 @@ private fun EditarValidade(
             ) { Text(if (aGuardar) "A guardar…" else "Guardar") }
         },
         dismissButton = {
-            TextButton(onClick = onFechar, enabled = !aGuardar) { Text("Cancelar") }
+            TextButton(onClick = onFechar, enabled = !aGuardar) { Text("Cancelar", color = UpcaMuted) }
         }
     )
 }

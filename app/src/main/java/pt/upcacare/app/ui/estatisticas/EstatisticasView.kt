@@ -15,11 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -35,9 +32,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.delay
+import pt.upcacare.app.ui.components.UpcaCard
+import pt.upcacare.app.ui.components.UpcaSegmentedTabs
+import pt.upcacare.app.ui.theme.UpcaBackground
+import pt.upcacare.app.ui.theme.UpcaBlue
+import pt.upcacare.app.ui.theme.UpcaError
+import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaPlaceholder
+import pt.upcacare.app.ui.theme.UpcaTitle
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -54,29 +61,38 @@ fun EstatisticasView() {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = indicePeriodo) {
-            PeriodoAdesao.entries.forEachIndexed { indice, opcao ->
-                Tab(
-                    selected = indice == indicePeriodo,
-                    onClick = { indicePeriodo = indice },
-                    text = { Text("${opcao.dias} dias") }
-                )
-            }
-        }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(UpcaBackground)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        UpcaSegmentedTabs(
+            options = PeriodoAdesao.entries.map { "${it.dias} dias" },
+            selectedIndex = indicePeriodo,
+            onSelect = { indicePeriodo = it }
+        )
 
         val registo = estado
         when {
             registo == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(color = UpcaBlue)
             }
-            registo.erro != null -> Text(registo.erro, Modifier.padding(16.dp))
+            registo.erro != null -> Text(registo.erro, color = UpcaError, style = MaterialTheme.typography.bodyMedium)
             else -> {
                 val resumo = remember(registo.tomas, periodo, agora) {
                     resumirAdesao(registo.tomas, periodo, agora)
                 }
                 if (resumo.total == 0) {
-                    Text("Sem tomas previstas neste período.", Modifier.padding(16.dp))
+                    UpcaCard(Modifier.fillMaxWidth()) {
+                        Text(
+                            "Sem tomas previstas neste período.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = UpcaMuted,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
                 } else {
                     CartaoAdesao(resumo)
                 }
@@ -88,33 +104,34 @@ fun EstatisticasView() {
 @Composable
 private fun CartaoAdesao(resumo: ResumoAdesao) {
     val adesao = resumo.adesao?.let { NumberFormat.getPercentInstance(Locale.forLanguageTag("pt-PT")).format(it) }
-    val cores = MaterialTheme.colorScheme
     val resultados = listOf(
-        ResultadoTomas("Tomadas", resumo.tomadas, cores.primary),
-        ResultadoTomas("Não tomadas", resumo.naoTomadas, cores.error),
-        ResultadoTomas("Sem registo", resumo.semRegisto, cores.outline)
+        ResultadoTomas("Tomadas", resumo.tomadas, UpcaBlue),
+        ResultadoTomas("Não tomadas", resumo.naoTomadas, UpcaError),
+        ResultadoTomas("Sem registo", resumo.semRegisto, UpcaPlaceholder)
     )
     Column(
-        Modifier
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+        Modifier.verticalScroll(rememberScrollState())
     ) {
-        Card(Modifier.fillMaxWidth()) {
+        UpcaCard(Modifier.fillMaxWidth()) {
             Column(
-                Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text("Adesão", style = MaterialTheme.typography.titleLarge)
+                Text("Adesão", style = MaterialTheme.typography.titleMedium, color = UpcaMuted)
                 if (adesao == null) {
-                    Text("Sem tomas confirmadas.")
+                    Text("Sem tomas confirmadas.", style = MaterialTheme.typography.bodyMedium, color = UpcaMuted)
                 } else {
-                    Text(adesao, style = MaterialTheme.typography.headlineMedium)
-                    Text("Percentagem de tomas previstas confirmadas como tomadas.")
+                    Text(adesao, fontSize = 36.sp, fontWeight = FontWeight.Bold, color = UpcaBlue)
+                    Text(
+                        "Percentagem de tomas previstas confirmadas como tomadas.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = UpcaMuted
+                    )
                 }
                 Canvas(
                     Modifier
                         .fillMaxWidth()
-                        .height(16.dp)
+                        .height(14.dp)
                         .clip(RoundedCornerShape(8.dp))
                 ) {
                     var inicio = 0f
@@ -127,13 +144,14 @@ private fun CartaoAdesao(resumo: ResumoAdesao) {
                 resultados.forEach { resultado ->
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(Modifier.size(10.dp).background(resultado.cor, CircleShape))
-                            Text(resultado.rotulo)
+                            Text(resultado.rotulo, style = MaterialTheme.typography.bodyMedium, color = UpcaTitle)
                         }
-                        Text(resultado.quantidade.toString())
+                        Text(resultado.quantidade.toString(), fontWeight = FontWeight.SemiBold, color = UpcaTitle)
                     }
                 }
             }

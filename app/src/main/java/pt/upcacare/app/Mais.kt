@@ -2,14 +2,32 @@ package pt.upcacare.app
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import pt.upcacare.app.ui.components.UpcaCard
+import pt.upcacare.app.ui.components.UpcaControlShape
+import pt.upcacare.app.ui.components.UpcaPrimaryButton
+import pt.upcacare.app.ui.components.UpcaSecondaryButton
+import pt.upcacare.app.ui.components.upcaTextFieldColors
+import pt.upcacare.app.ui.theme.UpcaBackground
+import pt.upcacare.app.ui.theme.UpcaBlue
+import pt.upcacare.app.ui.theme.UpcaBorder
+import pt.upcacare.app.ui.theme.UpcaError
+import pt.upcacare.app.ui.theme.UpcaLabel
+import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaTitle
 
 internal class Ferramenta(val rota: String, val titulo: String, val grupo: String, val conteudo: @Composable () -> Unit)
 
@@ -28,21 +46,66 @@ internal val ferramentas = listOf(
 
 @Composable
 internal fun Mais(protecao: Protecao, navegar: (String) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(UpcaBackground),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         ferramentas.groupBy { it.grupo }.forEach { (grupo, itens) ->
             item {
-                Text(grupo, Modifier.padding(vertical = 10.dp), style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary)
-                Card(Modifier.fillMaxWidth()) {
-                    itens.forEachIndexed { index, f ->
-                        if (index > 0) HorizontalDivider()
-                        ListItem(headlineContent = { Text(f.titulo) }, trailingContent = { Text("›") },
-                            modifier = Modifier.clickable { navegar("mais/" + f.rota) })
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        grupo.uppercase(),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp,
+                        color = UpcaLabel,
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                    )
+                    UpcaCard(Modifier.fillMaxWidth()) {
+                        itens.forEachIndexed { index, f ->
+                            if (index > 0) HorizontalDivider(color = UpcaBorder)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { navegar("mais/" + f.rota) }
+                                    .padding(horizontal = 16.dp, vertical = 15.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    f.titulo,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = UpcaTitle,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = UpcaMuted
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
-        item { protecao.Definicoes() }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "SEGURANÇA",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp,
+                    color = UpcaLabel,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                )
+                protecao.Definicoes()
+            }
+        }
     }
 }
 
@@ -54,15 +117,52 @@ private fun Farmacias() {
     fun abrir(uri: String) {
         erro = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri))) }.isFailure
     }
-    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Procure no mapa ou consulte as escalas de serviço em Portugal.")
-        OutlinedTextField(local, { local = it.take(100) }, label = { Text("Localidade (opcional)") },
-            singleLine = true, modifier = Modifier.fillMaxWidth())
-        Button(onClick = {
-            val pesquisa = "farmácias " + local.trim().ifEmpty { "perto de mim" }
-            abrir("https://www.google.com/maps/search/?api=1&query=" + Uri.encode(pesquisa))
-        }) { Text("Abrir no Google Maps") }
-        OutlinedButton(onClick = { abrir("https://farmaciasdeservico.net/") }) { Text("Ver farmácias de serviço") }
-        if (erro) Text("Não foi possível abrir o endereço.", color = MaterialTheme.colorScheme.error)
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(UpcaBackground)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        UpcaCard(Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    "Procure no mapa ou consulte as escalas de serviço em Portugal.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = UpcaMuted
+                )
+                OutlinedTextField(
+                    value = local,
+                    onValueChange = { local = it.take(100) },
+                    label = { Text("Localidade (opcional)") },
+                    singleLine = true,
+                    shape = UpcaControlShape,
+                    colors = upcaTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                UpcaPrimaryButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val pesquisa = "farmácias " + local.trim().ifEmpty { "perto de mim" }
+                        abrir("https://www.google.com/maps/search/?api=1&query=" + Uri.encode(pesquisa))
+                    }
+                ) { Text("Abrir no Google Maps", fontWeight = FontWeight.Medium) }
+                UpcaSecondaryButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentColor = UpcaBlue,
+                    onClick = { abrir("https://farmaciasdeservico.net/") }
+                ) { Text("Ver farmácias de serviço", fontWeight = FontWeight.Medium) }
+                if (erro) {
+                    Text(
+                        "Não foi possível abrir o endereço.",
+                        color = UpcaError,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
     }
 }

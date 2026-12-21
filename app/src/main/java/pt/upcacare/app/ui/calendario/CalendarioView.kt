@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,10 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,10 +28,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import pt.upcacare.app.ui.components.UpcaCard
+import pt.upcacare.app.ui.components.UpcaSegmentedTabs
+import pt.upcacare.app.ui.theme.UpcaBackground
+import pt.upcacare.app.ui.theme.UpcaBlue
+import pt.upcacare.app.ui.theme.UpcaError
+import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaTeal
+import pt.upcacare.app.ui.theme.UpcaTitle
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -78,99 +87,120 @@ fun CalendarioView(modifier: Modifier = Modifier) {
     val formatoDia = remember { SimpleDateFormat("EEEE, d 'de' MMMM", Locale.forLanguageTag("pt-PT")) }
     val formatoHora = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = indiceFiltro) {
-            FiltroCalendario.entries.forEachIndexed { indice, opcao ->
-                Tab(
-                    selected = indice == indiceFiltro,
-                    onClick = { indiceFiltro = indice },
-                    text = { Text(opcao.rotulo) }
-                )
-            }
-        }
-
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            TextButton(onClick = { mes = somarMeses(mes, -1) }) { Text("‹ Anterior") }
-            Text(
-                formatoMes.format(Date(mes)).replaceFirstChar { it.uppercase() },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            TextButton(onClick = { mes = somarMeses(mes, 1) }) { Text("Seguinte ›") }
-        }
-
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            DIAS_DA_SEMANA.forEach {
-                Text(
-                    it,
-                    modifier = Modifier.weight(1f),
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
-        }
-
-        GrelhaDoMes(
-            mes = mes,
-            diaSelecionado = diaSelecionado,
-            porDia = porDia,
-            onDia = { diaSelecionado = it }
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(UpcaBackground)
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        UpcaSegmentedTabs(
+            options = FiltroCalendario.entries.map { it.rotulo },
+            selectedIndex = indiceFiltro,
+            onSelect = { indiceFiltro = it },
+            modifier = Modifier.padding(top = 16.dp)
         )
 
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Ponto(MaterialTheme.colorScheme.primary)
-            Text("Medicamentos", style = MaterialTheme.typography.labelSmall)
-            Ponto(MaterialTheme.colorScheme.tertiary)
-            Text("Exames", style = MaterialTheme.typography.labelSmall)
+        UpcaCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(onClick = { mes = somarMeses(mes, -1) }) {
+                        Text("‹ Anterior", color = UpcaBlue, fontWeight = FontWeight.Medium)
+                    }
+                    Text(
+                        formatoMes.format(Date(mes)).replaceFirstChar { it.uppercase() },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = UpcaTitle
+                    )
+                    TextButton(onClick = { mes = somarMeses(mes, 1) }) {
+                        Text("Seguinte ›", color = UpcaBlue, fontWeight = FontWeight.Medium)
+                    }
+                }
+
+                Row(Modifier.fillMaxWidth()) {
+                    DIAS_DA_SEMANA.forEach {
+                        Text(
+                            it,
+                            modifier = Modifier.weight(1f),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = UpcaMuted
+                        )
+                    }
+                }
+
+                GrelhaDoMes(
+                    mes = mes,
+                    diaSelecionado = diaSelecionado,
+                    porDia = porDia,
+                    onDia = { diaSelecionado = it }
+                )
+
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Ponto(UpcaBlue)
+                        Text("Medicamentos", style = MaterialTheme.typography.labelMedium, color = UpcaMuted)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Ponto(UpcaTeal)
+                        Text("Exames", style = MaterialTheme.typography.labelMedium, color = UpcaMuted)
+                    }
+                }
+            }
         }
 
         Text(
             formatoDia.format(Date(diaSelecionado)).replaceFirstChar { it.uppercase() },
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            style = MaterialTheme.typography.titleMedium,
+            color = UpcaTitle
         )
         estado.erro?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+            Text(it, color = UpcaError, style = MaterialTheme.typography.bodySmall)
         }
 
         if (eventosDoDia.isEmpty()) {
-            Text(
-                if (estado.aCarregar) "A carregar…" else "Sem eventos neste dia.",
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
+            UpcaCard(Modifier.fillMaxWidth()) {
+                Text(
+                    if (estado.aCarregar) "A carregar…" else "Sem eventos neste dia.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = UpcaMuted,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(eventosDoDia, key = { it.id }) { evento ->
-                    Card(Modifier.fillMaxWidth()) {
+                    val cor = if (evento.tipo == TipoEvento.MEDICAMENTO) UpcaBlue else UpcaTeal
+                    UpcaCard(Modifier.fillMaxWidth()) {
                         Row(
-                            Modifier.padding(12.dp),
+                            Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Ponto(
-                                if (evento.tipo == TipoEvento.MEDICAMENTO) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.tertiary
+                            Ponto(cor)
+                            Text(
+                                formatoHora.format(Date(evento.quando)),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = cor
                             )
-                            Text(formatoHora.format(Date(evento.quando)), fontWeight = FontWeight.Bold)
                             Column(Modifier.weight(1f)) {
-                                Text(evento.titulo, style = MaterialTheme.typography.titleSmall)
-                                Text(evento.detalhe, style = MaterialTheme.typography.bodySmall)
+                                Text(evento.titulo, style = MaterialTheme.typography.titleSmall, color = UpcaTitle)
+                                Text(evento.detalhe, style = MaterialTheme.typography.bodySmall, color = UpcaMuted)
                             }
                         }
                     }
@@ -181,7 +211,7 @@ fun CalendarioView(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Ponto(cor: androidx.compose.ui.graphics.Color) {
+private fun Ponto(cor: Color) {
     Box(Modifier.size(8.dp).background(cor, CircleShape))
 }
 
@@ -202,7 +232,7 @@ private fun GrelhaDoMes(
     val chaveHoje = chaveDoDia(System.currentTimeMillis())
     val chaveSelecionada = chaveDoDia(diaSelecionado)
 
-    Column(Modifier.padding(horizontal = 8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for (linha in 0 until linhas) {
             Row(Modifier.fillMaxWidth()) {
                 for (coluna in 0 until 7) {
@@ -216,24 +246,35 @@ private fun GrelhaDoMes(
                         val temMedicamentos = eventosDoDia.any { it.tipo == TipoEvento.MEDICAMENTO }
                         val temExames = eventosDoDia.any { it.tipo == TipoEvento.EXAME }
                         val selecionado = chave == chaveSelecionada
+                        val hoje = chave == chaveHoje
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp)
                                 .padding(2.dp)
+                                .clip(CircleShape)
                                 .then(
-                                    if (selecionado) Modifier.background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
-                                    else if (chave == chaveHoje) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                    if (selecionado) Modifier.background(UpcaBlue, CircleShape)
+                                    else if (hoje) Modifier.border(1.5.dp, UpcaBlue, CircleShape)
                                     else Modifier
                                 )
                                 .clickable { onDia(millis) },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Text(dia.toString(), style = MaterialTheme.typography.bodyMedium)
-                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.height(8.dp)) {
-                                if (temMedicamentos) Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                                if (temExames) Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
+                            Text(
+                                dia.toString(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (selecionado || hoje) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selecionado) Color.White else if (hoje) UpcaBlue else UpcaTitle
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.height(7.dp)) {
+                                if (temMedicamentos) {
+                                    Box(Modifier.size(5.dp).background(if (selecionado) Color.White else UpcaBlue, CircleShape))
+                                }
+                                if (temExames) {
+                                    Box(Modifier.size(5.dp).background(if (selecionado) Color.White.copy(alpha = 0.85f) else UpcaTeal, CircleShape))
+                                }
                             }
                         }
                     }

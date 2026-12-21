@@ -1,5 +1,6 @@
 package pt.upcacare.app.ui.historico
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,6 +23,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.delay
+import pt.upcacare.app.ui.components.UpcaCard
+import pt.upcacare.app.ui.components.UpcaStatusBadge
+import pt.upcacare.app.ui.theme.UpcaBackground
+import pt.upcacare.app.ui.theme.UpcaBlue
+import pt.upcacare.app.ui.theme.UpcaBlueSoft
+import pt.upcacare.app.ui.theme.UpcaError
+import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaTeal
+import pt.upcacare.app.ui.theme.UpcaTealSoft
+import pt.upcacare.app.ui.theme.UpcaTitle
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -39,19 +49,30 @@ fun HistoricoView() {
     }
     val dados = estado
 
-    when {
-        dados == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
-        dados.erro != null -> Text(dados.erro, Modifier.padding(16.dp))
-        else -> {
-            val eventos = remember(dados, agora) {
-                construirHistorico(dados.registo, dados.exames, agora)
-            }
-            if (eventos.isEmpty()) {
-                Text("Ainda não há eventos no histórico.", Modifier.padding(16.dp))
-            } else {
-                ListaHistorico(eventos)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(UpcaBackground)
+    ) {
+        when {
+            dados == null -> CircularProgressIndicator(color = UpcaBlue, modifier = Modifier.align(Alignment.Center))
+            dados.erro != null -> Text(dados.erro, color = UpcaError, modifier = Modifier.padding(20.dp))
+            else -> {
+                val eventos = remember(dados, agora) {
+                    construirHistorico(dados.registo, dados.exames, agora)
+                }
+                if (eventos.isEmpty()) {
+                    UpcaCard(Modifier.fillMaxWidth().padding(20.dp)) {
+                        Text(
+                            "Ainda não há eventos no histórico.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = UpcaMuted,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                } else {
+                    ListaHistorico(eventos)
+                }
             }
         }
     }
@@ -63,15 +84,20 @@ private fun ListaHistorico(eventos: List<EventoHistorico>) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(eventos, key = { it.id }) { evento ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${evento.tipo} · ${formato.format(Date(evento.dataHora))}", style = MaterialTheme.typography.labelMedium)
-                    Text(evento.titulo, style = MaterialTheme.typography.titleMedium)
-                    Text(evento.detalhe, style = MaterialTheme.typography.bodyMedium)
+            val isExame = evento.tipo.contains("exame", ignoreCase = true)
+            UpcaCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    UpcaStatusBadge(
+                        text = "${evento.tipo} · ${formato.format(Date(evento.dataHora))}",
+                        textColor = if (isExame) UpcaTeal else UpcaBlue,
+                        containerColor = if (isExame) UpcaTealSoft else UpcaBlueSoft
+                    )
+                    Text(evento.titulo, style = MaterialTheme.typography.titleMedium, color = UpcaTitle)
+                    Text(evento.detalhe, style = MaterialTheme.typography.bodySmall, color = UpcaMuted)
                 }
             }
         }

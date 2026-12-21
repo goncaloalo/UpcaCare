@@ -18,14 +18,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,7 +43,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -53,21 +56,39 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import pt.upcacare.app.ui.components.UpcaCard
+import pt.upcacare.app.ui.components.UpcaPrimaryButton
+import pt.upcacare.app.ui.theme.UpcaBackground
+import pt.upcacare.app.ui.theme.UpcaBlue
 import pt.upcacare.app.ui.theme.UpcaCareTheme
+import pt.upcacare.app.ui.theme.UpcaError
+import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaTitle
 
 private const val PERMISSAO_PASSOS = "android.permission.health.READ_STEPS"
 
 @Composable
 fun SaudeView() {
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .background(UpcaBackground)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Passos de hoje", style = MaterialTheme.typography.titleLarge)
+        Text("Passos de hoje", style = MaterialTheme.typography.headlineSmall, color = UpcaTitle)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             PassosHealthConnect()
         } else {
-            Text("Esta funcionalidade requer Android 14 ou posterior.")
+            UpcaCard(Modifier.fillMaxWidth()) {
+                Text(
+                    "Esta funcionalidade requer Android 14 ou posterior.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = UpcaMuted,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
         }
     }
 }
@@ -87,7 +108,14 @@ private fun PassosHealthConnect() {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val gestor = remember(context) { context.getSystemService(HealthConnectManager::class.java) }
     if (gestor == null) {
-        Text("O Health Connect está indisponível neste dispositivo.")
+        UpcaCard(Modifier.fillMaxWidth()) {
+            Text(
+                "O Health Connect está indisponível neste dispositivo.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = UpcaMuted,
+                modifier = Modifier.padding(16.dp)
+            )
+        }
         return
     }
 
@@ -141,36 +169,57 @@ private fun PassosHealthConnect() {
         }
     }
 
-    when (val atual = estado) {
-        EstadoPassos.SemPermissao -> {
-            Text(
-                if (pediuPermissao) "A permissão para ler os passos não foi concedida."
-                else "Autorize a leitura dos passos para ver o total de hoje."
-            )
-            Button(onClick = {
-                pediuPermissao = true
-                permissao.launch(PERMISSAO_PASSOS)
-            }) { Text("Pedir permissão") }
-        }
-        EstadoPassos.ACarregar -> CircularProgressIndicator()
-        EstadoPassos.Indisponivel -> Text("O Health Connect está indisponível neste dispositivo.")
-        EstadoPassos.Erro -> Text("Não foi possível carregar os passos de hoje.")
-        is EstadoPassos.Resultado -> {
-            val total = atual.total
-            if (total == null) {
-                Text("Ainda não há passos registados hoje.")
-            } else {
-                val numero = NumberFormat.getIntegerInstance().format(total)
-                Text(
-                    if (total == 1L) "$numero passo" else "$numero passos",
-                    style = MaterialTheme.typography.headlineMedium
+    UpcaCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            when (val atual = estado) {
+                EstadoPassos.SemPermissao -> {
+                    Text(
+                        if (pediuPermissao) "A permissão para ler os passos não foi concedida."
+                        else "Autorize a leitura dos passos para ver o total de hoje.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = UpcaMuted
+                    )
+                    UpcaPrimaryButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            pediuPermissao = true
+                            permissao.launch(PERMISSAO_PASSOS)
+                        }
+                    ) { Text("Pedir permissão", fontWeight = FontWeight.Medium) }
+                }
+                EstadoPassos.ACarregar -> CircularProgressIndicator(color = UpcaBlue)
+                EstadoPassos.Indisponivel -> Text(
+                    "O Health Connect está indisponível neste dispositivo.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = UpcaMuted
                 )
+                EstadoPassos.Erro -> Text(
+                    "Não foi possível carregar os passos de hoje.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = UpcaError
+                )
+                is EstadoPassos.Resultado -> {
+                    val total = atual.total
+                    if (total == null) {
+                        Text("Ainda não há passos registados hoje.", style = MaterialTheme.typography.bodyMedium, color = UpcaMuted)
+                    } else {
+                        val numero = NumberFormat.getIntegerInstance().format(total)
+                        Text(
+                            if (total == 1L) "$numero passo" else "$numero passos",
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = UpcaBlue
+                        )
+                    }
+                }
             }
         }
     }
 
     if (estado == EstadoPassos.Erro || estado == EstadoPassos.Indisponivel || estado is EstadoPassos.Resultado) {
-        Button(onClick = { pedido++ }) { Text("Atualizar") }
+        UpcaPrimaryButton(onClick = { pedido++ }, modifier = Modifier.fillMaxWidth()) {
+            Text("Atualizar", fontWeight = FontWeight.Medium)
+        }
     }
 
     TextButton(onClick = {
@@ -185,8 +234,10 @@ private fun PassosHealthConnect() {
         } catch (_: SecurityException) {
             erroDefinicoes = true
         }
-    }) { Text("Gerir permissões") }
-    if (erroDefinicoes) Text("Não foi possível abrir as permissões do Health Connect.")
+    }) { Text("Gerir permissões", color = UpcaBlue, fontWeight = FontWeight.SemiBold) }
+    if (erroDefinicoes) {
+        Text("Não foi possível abrir as permissões do Health Connect.", color = UpcaError, style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 @RequiresApi(26)
@@ -224,16 +275,25 @@ class PrivacidadeSaude : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             UpcaCareTheme {
-                Surface(Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize(), color = UpcaBackground) {
                     Column(
-                        modifier = Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier
+                            .safeDrawingPadding()
+                            .verticalScroll(rememberScrollState())
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Text("Privacidade no Health Connect", style = MaterialTheme.typography.titleLarge)
-                        Text("A UpcaCare pede acesso aos passos para apresentar o total de hoje neste dispositivo.")
-                        Text("A UpcaCare não guarda, envia ou partilha o total de passos nem altera dados no Health Connect.")
-                        Text("Pode retirar a autorização nas permissões do Health Connect a qualquer momento.")
-                        TextButton(onClick = { finish() }) { Text("Fechar") }
+                        Text("Privacidade no Health Connect", style = MaterialTheme.typography.headlineSmall, color = UpcaTitle)
+                        UpcaCard(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("A UpcaCare pede acesso aos passos para apresentar o total de hoje neste dispositivo.", style = MaterialTheme.typography.bodyMedium)
+                                Text("A UpcaCare não guarda, envia ou partilha o total de passos nem altera dados no Health Connect.", style = MaterialTheme.typography.bodyMedium)
+                                Text("Pode retirar a autorização nas permissões do Health Connect a qualquer momento.", style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        UpcaPrimaryButton(onClick = { finish() }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Fechar", fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
             }
