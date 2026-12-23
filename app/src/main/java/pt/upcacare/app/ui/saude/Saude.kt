@@ -1,5 +1,6 @@
 package pt.upcacare.app
 
+import pt.upcacare.app.widget.WidgetPassos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -167,6 +168,7 @@ fun CartaoPassos(mostrarSemana: Boolean = false) {
                 TextButton(enabled = novo != null, onClick = {
                     objetivo = novo ?: return@TextButton
                     prefs.edit().putInt(conta, objetivo).apply()
+                    WidgetPassos.atualizar(context)
                     aEditar = false
                 }) { Text("Guardar") }
             },
@@ -176,6 +178,7 @@ fun CartaoPassos(mostrarSemana: Boolean = false) {
 
     LaunchedEffect(pedido) {
         atividade = lerAtividade(context)
+        atividade?.let { a -> a.passos?.let { WidgetPassos.guardar(context, it, a.metros) } }
     }
 
     atividade?.takeIf { mostrarSemana && it.temPassos }?.let { PainelPassos(it, objetivo) }
@@ -231,6 +234,14 @@ fun CartaoPassos(mostrarSemana: Boolean = false) {
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { permissoes.launch(arrayOf(PERMISSAO_PASSOS, PERMISSAO_DISTANCIA)) }
                 ) { Text("Ligar ao Health Connect", fontWeight = FontWeight.Medium) }
+            }
+            val segundoPlano = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
+            if (mostrarSemana && atual.temPassos &&
+                context.checkSelfPermission(segundoPlano) != PackageManager.PERMISSION_GRANTED
+            ) {
+                TextButton(onClick = { permissoes.launch(arrayOf(segundoPlano)) }) {
+                    Text("Atualizar o widget com a app fechada", color = UpcaBlue)
+                }
             }
             TextButton(onClick = { erroDefinicoes = !abrirPermissoesSaude(context) }) {
                 Text("Gerir permissões", color = UpcaBlue, fontWeight = FontWeight.SemiBold)
@@ -335,6 +346,7 @@ fun AtalhoPassos(onClick: () -> Unit) {
     }
     LaunchedEffect(pedido) {
         passos = lerPassosDeHoje(context)
+        passos?.let { WidgetPassos.guardar(context, it) }
     }
 
     Surface(onClick = onClick, shape = RoundedCornerShape(50), color = UpcaBlueSoft) {
