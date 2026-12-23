@@ -29,13 +29,15 @@ object AlarmesTomas {
 
     private var iniciado = false
     private var listener: ListenerRegistration? = null
+    private var listenerPreferencias: ListenerRegistration? = null
+    private var notificacoesAtivas = true
     private var conta: String? = null
     private var ultimasTomas: List<DocumentSnapshot>? = null
 
     // Alarmes exatos precisam de permissão (Android 12+); sem ela usa-se um alarme aproximado
     fun podeAgendarExatos(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-            context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+                context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
     // Chamado quando a app volta ao ecrã (por exemplo depois de o utilizador dar a permissão)
     @Synchronized
@@ -58,12 +60,25 @@ object AlarmesTomas {
 
             listener?.remove()
             listener = null
+            listenerPreferencias?.remove()
+            listenerPreferencias = null
+            notificacoesAtivas = true
             val uid = auth.currentUser?.uid
             ultimasTomas = null
             conta = uid
             if (uid == null) {
                 cancelarTodos(app)
             } else {
+                // "Notificações ativas" desligado: cancela os alarmes; ao voltar a ligar, agenda-os de novo
+                listenerPreferencias = FirebaseFirestore.getInstance().collection("users").document(uid)
+                    .collection("preferenciasNotificacao").document("config")
+                    .addSnapshotListener { snapshot, erro ->
+                        if (erro == null && snapshot != null && conta == uid) {
+                            notificacoesAtivas = snapshot.getBoolean("notificacoesAtivas") ?: true
+                            if (!notificacoesAtivas) NotificacoesHelper.limparTomasResolvidas(app, emptySet())
+                            reagendar(app)
+                        }
+                    }
                 listener = FirebaseFirestore.getInstance().collection("users").document(uid)
                     .collection("tomas").whereEqualTo("estado", "pendente")
                     .addSnapshotListener { snapshot, erro ->
@@ -130,7 +145,7 @@ object AlarmesTomas {
     @Synchronized
     private fun aplicar(context: Context, uid: String, tomas: List<DocumentSnapshot>) {
         val agora = System.currentTimeMillis()
-        val novos = tomas.mapNotNull { toma ->
+        val novos = (if (notificacoesAtivas) tomas else emptyList()).mapNotNull { toma ->
             val prevista = toma.getTimestamp("dataHoraPrevista")?.toDate()?.time ?: return@mapNotNull null
             // Uma toma adiada toca quando o adiamento termina
             val quando = toma.getTimestamp("adiadaAte")?.toDate()?.time ?: prevista

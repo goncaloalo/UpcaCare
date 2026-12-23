@@ -1,5 +1,8 @@
 package pt.upcacare.app.repositories
 
+import kotlinx.coroutines.tasks.await
+import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.FirebaseFirestore
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -26,6 +29,7 @@ class AlarmeTomaReceiver : BroadcastReceiver() {
                 if (FirebaseAuth.getInstance().currentUser?.uid != uid ||
                     RegistoTomaPendente.aguardaSincronizacao(context, uid, tomaId)
                 ) return@launch
+                if (!notificacoesAtivas(uid)) return@launch
                 NotificacoesHelper.mostrarToma(context, uid, tomaId, nome, hora, "Hora da toma", mensagem)
                 if (NotificacoesHelper.sobreposicaoAtiva(context, uid) && Settings.canDrawOverlays(context)) {
                     runCatching { context.startActivity(NotificacoesHelper.intentAlarme(context, uid, tomaId, nome, hora, false)) }
@@ -38,5 +42,14 @@ class AlarmeTomaReceiver : BroadcastReceiver() {
                 pendente.finish()
             }
         }
+    }
+
+    // Se não for possível ler a preferência, o alarme toca: é mais seguro do que falhar uma toma
+    private suspend fun notificacoesAtivas(uid: String): Boolean {
+        val config = FirebaseFirestore.getInstance().collection("users").document(uid)
+            .collection("preferenciasNotificacao").document("config")
+        val documento = withTimeoutOrNull(2_000) { runCatching { config.get().await() }.getOrNull() }
+            ?: withTimeoutOrNull(1_000) { runCatching { config.get(Source.CACHE).await() }.getOrNull() }
+        return documento?.getBoolean("notificacoesAtivas") ?: true
     }
 }
