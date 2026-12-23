@@ -449,6 +449,7 @@ class MainActivity : ComponentActivity() {
                                 when (pagina) {
                                     0 -> HomeView(
                                         onStock = { navController.navigate("mais/stock") },
+                                        onSaude = { navController.navigate("mais/saude") },
                                         onReceitas = { navController.navigate("mais/receitas") },
                                         onExames = {
                                             rotaComVoltar = Screen.Exames.route
