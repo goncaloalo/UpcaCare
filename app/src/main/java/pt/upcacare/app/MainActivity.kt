@@ -229,6 +229,13 @@ class MainActivity : ComponentActivity() {
                         composable(route = Screen.Home.route) {
                             isBaseScreen = true
                             title = "UpcaCare"
+                            // Toque no widget dos passos: abre logo a página de detalhes
+                            LaunchedEffect(Unit) {
+                                if (intent.getStringExtra("abrir_rota") == "mais/saude" && Firebase.auth.currentUser != null) {
+                                    intent.removeExtra("abrir_rota")
+                                    navController.navigate("mais/saude")
+                                }
+                            }
                             val homeViewModel: HomeViewModel = hiltViewModel()
                             val homeState by homeViewModel.estado.collectAsState()
                             val alertasPorLer = homeState.alertasPorLer
@@ -449,6 +456,7 @@ class MainActivity : ComponentActivity() {
                                 when (pagina) {
                                     0 -> HomeView(
                                         onStock = { navController.navigate("mais/stock") },
+                                        onSaude = { navController.navigate("mais/saude") },
                                         onReceitas = { navController.navigate("mais/receitas") },
                                         onExames = {
                                             rotaComVoltar = Screen.Exames.route

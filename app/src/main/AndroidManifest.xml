@@ -13,6 +13,8 @@
 
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+    <uses-permission android:name="android.permission.health.READ_DISTANCE" />
     <application android:name=".UpcaCareApp" android:label="UpcaCare" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
         <activity android:name=".MainActivity" android:exported="true"  android:windowSoftInputMode="adjustResize">
@@ -51,6 +53,10 @@
         <receiver android:name=".widget.TomasWidgetProvider" android:exported="false" android:label="@string/widget_tomas_titulo">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_tomas_info" />
+        </receiver>
+        <receiver android:name=".widget.PassosWidgetProvider" android:exported="false" android:label="Passos UpcaCare">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_passos_info" />
         </receiver>
     </application>
 </manifest>
