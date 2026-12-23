@@ -21,6 +21,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +68,17 @@ fun AlertasView(modifier: Modifier = Modifier) {
 
     val alertas = registo?.alertas.orEmpty()
     val preferencias = registo?.preferencias
+    val notificacoesAtivas = preferencias?.notificacoesAtivas ?: true
     val naoLidas = alertas.count { !it.lida }
+
+    LaunchedEffect(uid, preferencias?.notificacoesAtivas) {
+        val ativas = preferencias?.notificacoesAtivas ?: return@LaunchedEffect
+        uid?.let { NotificacoesHelper.definirNotificacoesAtivas(context, it, ativas) }
+        if (!ativas && sobreposicaoAtiva) {
+            uid?.let { NotificacoesHelper.definirSobreposicaoAtiva(context, it, false) }
+            sobreposicaoAtiva = false
+        }
+    }
 
     fun executar(acao: suspend () -> Unit) {
         erro = null
@@ -101,10 +112,18 @@ fun AlertasView(modifier: Modifier = Modifier) {
                     Text("Notificações ativas", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     Switch(
                         enabled = viewModel.temSessao && preferencias != null,
-                        checked = preferencias?.notificacoesAtivas ?: true,
+                        checked = notificacoesAtivas,
                         colors = upcaSwitchColors(),
                         onCheckedChange = { ativo ->
-                            executar { viewModel.atualizarPreferencias(ativo, preferencias?.alertasPendentes ?: true) }
+                            executar {
+                                val novoAlertas = if (ativo) (preferencias?.alertasPendentes ?: false) else false
+                                viewModel.atualizarPreferencias(ativo, novoAlertas)
+                                uid?.let { NotificacoesHelper.definirNotificacoesAtivas(context, it, ativo) }
+                                if (!ativo) {
+                                    uid?.let { NotificacoesHelper.definirSobreposicaoAtiva(context, it, false) }
+                                    sobreposicaoAtiva = false
+                                }
+                            }
                         }
                     )
                 }
@@ -116,11 +135,11 @@ fun AlertasView(modifier: Modifier = Modifier) {
                 ) {
                     Text("Alertar tomas pendentes", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     Switch(
-                        enabled = viewModel.temSessao && preferencias != null && preferencias.notificacoesAtivas,
-                        checked = preferencias?.alertasPendentes ?: true,
+                        enabled = viewModel.temSessao && preferencias != null && notificacoesAtivas,
+                        checked = notificacoesAtivas && (preferencias?.alertasPendentes ?: true),
                         colors = upcaSwitchColors(),
                         onCheckedChange = { alertar ->
-                            executar { viewModel.atualizarPreferencias(preferencias?.notificacoesAtivas ?: true, alertar) }
+                            executar { viewModel.atualizarPreferencias(notificacoesAtivas, alertar) }
                         }
                     )
                 }
@@ -139,8 +158,8 @@ fun AlertasView(modifier: Modifier = Modifier) {
                         )
                     }
                     Switch(
-                        enabled = viewModel.temSessao && (preferencias?.notificacoesAtivas ?: true),
-                        checked = sobreposicaoAtiva,
+                        enabled = viewModel.temSessao && preferencias != null && notificacoesAtivas,
+                        checked = notificacoesAtivas && sobreposicaoAtiva,
                         colors = upcaSwitchColors(),
                         onCheckedChange = { ativa ->
                             uid?.let { NotificacoesHelper.definirSobreposicaoAtiva(context, it, ativa) }

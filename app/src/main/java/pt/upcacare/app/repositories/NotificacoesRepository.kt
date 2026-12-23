@@ -70,10 +70,11 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
                 if (erro != null) {
                     close(erro)
                 } else {
+                    val ativas = snapshot?.getBoolean("notificacoesAtivas") ?: true
                     trySend(
                         PreferenciasAlertas(
-                            notificacoesAtivas = snapshot?.getBoolean("notificacoesAtivas") ?: true,
-                            alertasPendentes = snapshot?.getBoolean("alertasPendentes") ?: true
+                            notificacoesAtivas = ativas,
+                            alertasPendentes = ativas && (snapshot?.getBoolean("alertasPendentes") ?: true)
                         )
                     )
                 }
@@ -83,10 +84,11 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
     ) { alertas, prefs -> RegistoAlertas(alertas, prefs) }
 
     suspend fun atualizarPreferencias(uid: String, notificacoesAtivas: Boolean, alertasPendentes: Boolean) {
+        val alertasEfetivos = notificacoesAtivas && alertasPendentes
         preferencias(uid).set(
             mapOf(
                 "notificacoesAtivas" to notificacoesAtivas,
-                "alertasPendentes" to alertasPendentes
+                "alertasPendentes" to alertasEfetivos
             ),
             com.google.firebase.firestore.SetOptions.merge()
         ).await()
@@ -118,8 +120,12 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
         val user = utente(uid)
         val prefs = preferencias(uid).get().await()
         val ativas = prefs.getBoolean("notificacoesAtivas") ?: true
-        val alertas = prefs.getBoolean("alertasPendentes") ?: true
-        if (!ativas) return
+        val alertas = ativas && (prefs.getBoolean("alertasPendentes") ?: true)
+        NotificacoesHelper.definirNotificacoesAtivas(context, uid, ativas)
+        if (!ativas) {
+            NotificacoesHelper.definirSobreposicaoAtiva(context, uid, false)
+            return
+        }
 
         val agora = System.currentTimeMillis()
         val formatoHora = DateFormat.getTimeInstance(DateFormat.SHORT)
