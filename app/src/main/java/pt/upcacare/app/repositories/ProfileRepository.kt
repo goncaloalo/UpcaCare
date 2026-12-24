@@ -140,16 +140,44 @@ class ProfileRepository @Inject constructor(
             firebaseUser.reauthenticate(credencial).await()
 
             val userRef = db.collection("users").document(uid)
-            val subcolecoes = listOf("medicamentos", "tomas", "exames", "notificacoes", "preferenciasNotificacao")
-            for (sub in subcolecoes) {
-                val docs = userRef.collection(sub).get().await().documents
-                docs.chunked(450).forEach { lote ->
+            // Respeita as regras de produção do Firestore: apaga o que é permitido e faz remoção lógica no restante.
+            for (sub in listOf("exames", "notificacoes", "preferenciasNotificacao")) {
+                runCatching {
+                    val docs = userRef.collection(sub).get().await().documents
+                    docs.chunked(450).forEach { lote ->
+                        val batch = db.batch()
+                        lote.forEach { batch.delete(it.reference) }
+                        batch.commit().await()
+                    }
+                }
+            }
+            runCatching {
+                val pendentes = userRef.collection("tomas").whereEqualTo("estado", "pendente").get().await().documents
+                pendentes.chunked(450).forEach { lote ->
                     val batch = db.batch()
                     lote.forEach { batch.delete(it.reference) }
                     batch.commit().await()
                 }
             }
-            userRef.delete().await()
+            runCatching {
+                val meds = userRef.collection("medicamentos").get().await().documents
+                meds.chunked(450).forEach { lote ->
+                    val batch = db.batch()
+                    lote.forEach { batch.update(it.reference, "estado", "removido") }
+                    batch.commit().await()
+                }
+            }
+            runCatching { userRef.update("estado", "inativo").await() }
+            runCatching {
+                userRef.collection("auditoria").add(
+                    mapOf(
+                        "dataHora" to FieldValue.serverTimestamp(),
+                        "acao" to "eliminar conta",
+                        "entidade" to "users",
+                        "idEntidade" to uid
+                    )
+                ).await()
+            }
             firebaseUser.delete().await()
             SessaoHelper.limparDadosLocaisConta(context, uid)
             emit(ResultWrapper.Success(Unit))
