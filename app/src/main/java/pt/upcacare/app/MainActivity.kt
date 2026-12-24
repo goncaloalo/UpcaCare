@@ -15,10 +15,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -96,6 +99,8 @@ import pt.upcacare.app.ui.theme.UpcaBorder
 import pt.upcacare.app.ui.theme.UpcaCareTheme
 import pt.upcacare.app.ui.theme.UpcaError
 import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSurface
+import pt.upcacare.app.ui.theme.UpcaTitle
 
 const val TAG = "UpcaCare"
 
@@ -208,7 +213,7 @@ class MainActivity : ComponentActivity() {
                             Column {
                                 HorizontalDivider(thickness = 1.dp, color = UpcaBorder)
                                 NavigationBar(
-                                    containerColor = Color.White,
+                                    containerColor = UpcaSurface,
                                     tonalElevation = 0.dp
                                 ) {
                                     ITENS_NAVEGACAO.forEachIndexed { index, item ->
@@ -286,109 +291,105 @@ class MainActivity : ComponentActivity() {
                             val pedirNotificacoes = rememberLauncherForActivityResult(
                                 ActivityResultContracts.RequestPermission()
                             ) { }
-                            // Android 14+: permissão para os avisos de toma aparecerem em ecrã inteiro
-                            var pedirEcraInteiro by remember { mutableStateOf(false) }
-                            // Permissão "aparecer sobre outras aplicações": o aviso abre como um despertador, mesmo com o telemóvel em uso
-                            var pedirSobrepor by remember { mutableStateOf(false) }
-                            // Android 12+: permissão para os alarmes tocarem à hora exata
-                            var pedirAlarmeExato by remember { mutableStateOf(false) }
+                            // Fluxo único de permissões necessárias para alarmes fiáveis (evita 3 diálogos seguidos)
+                            var permissoesDispensadas by rememberSaveable { mutableStateOf(false) }
+                            var faltaAlarmeExato by remember { mutableStateOf(false) }
+                            var faltaEcraInteiro by remember { mutableStateOf(false) }
+                            var faltaSobrepor by remember { mutableStateOf(false) }
                             LaunchedEffect(protecao.bloqueada) {
                                 if (protecao.bloqueada) return@LaunchedEffect
                                 val uid = Firebase.auth.currentUser?.uid
                                 val usarSobreposicao = uid == null || NotificacoesHelper.sobreposicaoAtiva(this@MainActivity, uid)
-                                if (!AlarmesTomas.podeAgendarExatos(this@MainActivity)) {
-                                    pedirAlarmeExato = true
-                                }
-                                if (usarSobreposicao) {
-                                    if (!NotificacoesHelper.podeUsarEcraInteiro(this@MainActivity)) {
-                                        pedirEcraInteiro = true
-                                    } else if (!Settings.canDrawOverlays(this@MainActivity)) {
-                                        pedirSobrepor = true
-                                    }
-                                }
+                                faltaAlarmeExato = !AlarmesTomas.podeAgendarExatos(this@MainActivity)
+                                faltaEcraInteiro = usarSobreposicao && !NotificacoesHelper.podeUsarEcraInteiro(this@MainActivity)
+                                faltaSobrepor = usarSobreposicao && !Settings.canDrawOverlays(this@MainActivity)
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                     !NotificacoesHelper.temPermissao(this@MainActivity)
                                 ) {
                                     pedirNotificacoes.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
                             }
-                            if (pedirAlarmeExato && !protecao.bloqueada) {
+                            val mostrarPermissoes = !protecao.bloqueada && !permissoesDispensadas &&
+                                (faltaAlarmeExato || faltaEcraInteiro || faltaSobrepor)
+                            if (mostrarPermissoes) {
                                 AlertDialog(
-                                    onDismissRequest = { pedirAlarmeExato = false },
-                                    title = { Text("Alarmes à hora certa") },
+                                    containerColor = UpcaSurface,
+                                    onDismissRequest = { permissoesDispensadas = true },
+                                    title = { Text("Configurar alarmes e avisos", color = UpcaTitle) },
                                     text = {
-                                        Text("Para o aviso do medicamento tocar à hora exata, permita \"Alarmes e lembretes\" à UpcaCare nas definições.")
-                                    },
-                                    confirmButton = {
-                                        Button(onClick = {
-                                            pedirAlarmeExato = false
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                                startActivity(
-                                                    Intent(
-                                                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                                                        Uri.parse("package:$packageName")
-                                                    )
-                                                )
-                                            }
-                                        }) { Text("Abrir definições") }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = { pedirAlarmeExato = false }) { Text("Agora não") }
-                                    }
-                                )
-                            }
-                            if (pedirEcraInteiro && !protecao.bloqueada) {
-                                AlertDialog(
-                                    onDismissRequest = {
-                                        pedirEcraInteiro = false
-                                        pedirSobrepor = !Settings.canDrawOverlays(this@MainActivity)
-                                    },
-                                    title = { Text("Avisos em ecrã inteiro") },
-                                    text = {
-                                        Text("Para o aviso do medicamento aparecer em ecrã inteiro, mesmo com o telemóvel bloqueado, permita \"Notificações em ecrã inteiro\" nas definições da aplicação.")
-                                    },
-                                    confirmButton = {
-                                        Button(onClick = {
-                                            pedirEcraInteiro = false
-                                            pedirSobrepor = !Settings.canDrawOverlays(this@MainActivity)
-                                            if (Build.VERSION.SDK_INT >= 34) {
-                                                startActivity(
-                                                    Intent(
-                                                        Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                                                        Uri.parse("package:$packageName")
-                                                    )
-                                                )
-                                            }
-                                        }) { Text("Abrir definições") }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = {
-                                            pedirEcraInteiro = false
-                                            pedirSobrepor = !Settings.canDrawOverlays(this@MainActivity)
-                                        }) { Text("Agora não") }
-                                    }
-                                )
-                            }
-                            if (pedirSobrepor && !protecao.bloqueada) {
-                                AlertDialog(
-                                    onDismissRequest = { pedirSobrepor = false },
-                                    title = { Text("Aviso como despertador") },
-                                    text = {
-                                        Text("Para o aviso do medicamento abrir sozinho, como um despertador, mesmo quando está a usar o telemóvel, permita \"Aparecer sobre outras aplicações\" à UpcaCare.")
-                                    },
-                                    confirmButton = {
-                                        Button(onClick = {
-                                            pedirSobrepor = false
-                                            startActivity(
-                                                Intent(
-                                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                                    Uri.parse("package:$packageName")
-                                                )
+                                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Text(
+                                                "Para os avisos de medicação tocarem à hora exata mesmo com o telemóvel bloqueado, ative as permissões em falta:",
+                                                color = UpcaMuted,
+                                                fontSize = 13.sp
                                             )
-                                        }) { Text("Abrir definições") }
+                                            if (faltaAlarmeExato && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                                        Text("Alarmes exatos", fontWeight = FontWeight.SemiBold, color = UpcaTitle, fontSize = 14.sp)
+                                                        Text("Tocar exatamente à hora da toma", color = UpcaMuted, fontSize = 12.sp)
+                                                    }
+                                                    TextButton(onClick = {
+                                                        startActivity(
+                                                            Intent(
+                                                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                                                Uri.parse("package:$packageName")
+                                                            )
+                                                        )
+                                                    }) { Text("Ativar", color = UpcaBlue, fontWeight = FontWeight.SemiBold) }
+                                                }
+                                            }
+                                            if (faltaEcraInteiro && Build.VERSION.SDK_INT >= 34) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                                        Text("Ecrã inteiro", fontWeight = FontWeight.SemiBold, color = UpcaTitle, fontSize = 14.sp)
+                                                        Text("Mostrar aviso sobre o ecrã bloqueado", color = UpcaMuted, fontSize = 12.sp)
+                                                    }
+                                                    TextButton(onClick = {
+                                                        startActivity(
+                                                            Intent(
+                                                                Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                                                Uri.parse("package:$packageName")
+                                                            )
+                                                        )
+                                                    }) { Text("Ativar", color = UpcaBlue, fontWeight = FontWeight.SemiBold) }
+                                                }
+                                            }
+                                            if (faltaSobrepor) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                                        Text("Aviso como despertador", fontWeight = FontWeight.SemiBold, color = UpcaTitle, fontSize = 14.sp)
+                                                        Text("Abrir mesmo com outras apps em uso", color = UpcaMuted, fontSize = 12.sp)
+                                                    }
+                                                    TextButton(onClick = {
+                                                        startActivity(
+                                                            Intent(
+                                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                                Uri.parse("package:$packageName")
+                                                            )
+                                                        )
+                                                    }) { Text("Ativar", color = UpcaBlue, fontWeight = FontWeight.SemiBold) }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    confirmButton = {
+                                        Button(onClick = { permissoesDispensadas = true }) { Text("Concluído") }
                                     },
                                     dismissButton = {
-                                        TextButton(onClick = { pedirSobrepor = false }) { Text("Agora não") }
+                                        TextButton(onClick = { permissoesDispensadas = true }) { Text("Agora não") }
                                     }
                                 )
                             }

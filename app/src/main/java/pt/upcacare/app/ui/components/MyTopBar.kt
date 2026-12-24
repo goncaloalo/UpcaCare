@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import pt.upcacare.app.ui.login.ShieldPlusIcon
-import pt.upcacare.app.ui.theme.UpcaBlue
+import pt.upcacare.app.ui.theme.UpcaBrandBlue
 import pt.upcacare.app.ui.theme.UpcaCareTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,7 +42,7 @@ fun MyTopBar(
 ) {
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = UpcaBlue,
+            containerColor = UpcaBrandBlue,
             titleContentColor = Color.White,
             navigationIconContentColor = Color.White,
             actionIconContentColor = Color.White

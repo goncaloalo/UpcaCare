@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,27 +54,28 @@ import pt.upcacare.app.ui.theme.UpcaBackground
 import pt.upcacare.app.ui.theme.UpcaBlue
 import pt.upcacare.app.ui.theme.UpcaBlueSoft
 import pt.upcacare.app.ui.theme.UpcaBorder
+import pt.upcacare.app.ui.theme.UpcaBrandBlue
+import pt.upcacare.app.ui.theme.UpcaBrandTeal
 import pt.upcacare.app.ui.theme.UpcaError
 import pt.upcacare.app.ui.theme.UpcaFieldBackground
 import pt.upcacare.app.ui.theme.UpcaLabel
 import pt.upcacare.app.ui.theme.UpcaMuted
 import pt.upcacare.app.ui.theme.UpcaPlaceholder
 import pt.upcacare.app.ui.theme.UpcaTabsBackground
-import pt.upcacare.app.ui.theme.UpcaTeal
 import pt.upcacare.app.ui.theme.UpcaTitle
 
-// Cores retiradas da captura do Figma (partilhadas com o tema da app)
-internal val AuthBlue = UpcaBlue
-internal val AuthBackground = UpcaBackground
-internal val AuthAvatarBackground = UpcaBlueSoft
-internal val AuthTabsBackground = UpcaTabsBackground
-internal val AuthFieldBackground = UpcaFieldBackground
-internal val AuthFieldBorder = UpcaBorder
-internal val AuthTitleColor = UpcaTitle
-internal val AuthLabelColor = UpcaLabel
-internal val AuthMutedColor = UpcaMuted
-internal val AuthPlaceholderColor = UpcaPlaceholder
-internal val AuthErrorColor = UpcaError
+// Cores retiradas da captura do Figma (partilhadas com o tema dinâmico da app)
+internal val AuthBlue: Color @Composable @ReadOnlyComposable get() = UpcaBlue
+internal val AuthBackground: Color @Composable @ReadOnlyComposable get() = UpcaBackground
+internal val AuthAvatarBackground: Color @Composable @ReadOnlyComposable get() = UpcaBlueSoft
+internal val AuthTabsBackground: Color @Composable @ReadOnlyComposable get() = UpcaTabsBackground
+internal val AuthFieldBackground: Color @Composable @ReadOnlyComposable get() = UpcaFieldBackground
+internal val AuthFieldBorder: Color @Composable @ReadOnlyComposable get() = UpcaBorder
+internal val AuthTitleColor: Color @Composable @ReadOnlyComposable get() = UpcaTitle
+internal val AuthLabelColor: Color @Composable @ReadOnlyComposable get() = UpcaLabel
+internal val AuthMutedColor: Color @Composable @ReadOnlyComposable get() = UpcaMuted
+internal val AuthPlaceholderColor: Color @Composable @ReadOnlyComposable get() = UpcaPlaceholder
+internal val AuthErrorColor: Color @Composable @ReadOnlyComposable get() = UpcaError
 
 // Para ficar igual ao Figma, trocar pela fonte Inter (res/font)
 private val AppFont = FontFamily.Default
@@ -401,14 +403,14 @@ internal val ShieldPlusIcon: ImageVector = ImageVector.Builder(
 ).apply {
     addPath(
         pathData = addPathNodes("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"),
-        stroke = SolidColor(AuthBlue),
+        stroke = SolidColor(UpcaBrandBlue),
         strokeLineWidth = 2f,
         strokeLineCap = StrokeCap.Round,
         strokeLineJoin = StrokeJoin.Round
     )
     addPath(
         pathData = addPathNodes("M12 8v7M8.5 11.5h7"),
-        stroke = SolidColor(UpcaTeal),
+        stroke = SolidColor(UpcaBrandTeal),
         strokeLineWidth = 2f,
         strokeLineCap = StrokeCap.Round
     )

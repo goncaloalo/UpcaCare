@@ -66,6 +66,7 @@ import pt.upcacare.app.ui.theme.UpcaBlue
 import pt.upcacare.app.ui.theme.UpcaBlueSoft
 import pt.upcacare.app.ui.theme.UpcaError
 import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTeal
 import pt.upcacare.app.ui.theme.UpcaTealSoft
 import pt.upcacare.app.ui.theme.UpcaTitle
@@ -150,7 +151,7 @@ fun ExamesView(
 
     exameParaRemover?.let { exame ->
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { exameParaRemover = null },
             title = { Text("Remover exame", style = MaterialTheme.typography.titleLarge) },
@@ -256,7 +257,7 @@ private fun ExameFormDialog(
     }
 
     AlertDialog(
-        containerColor = Color.White,
+        containerColor = UpcaSurface,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = {
             viewModel.limparFormulario()
@@ -409,7 +410,7 @@ private fun ExameFormDialog(
             is24Hour = true
         )
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { showTimePicker = false },
             confirmButton = {

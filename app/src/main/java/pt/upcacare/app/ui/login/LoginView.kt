@@ -79,6 +79,7 @@ import pt.upcacare.app.ui.theme.UpcaCareTheme
 import pt.upcacare.app.ui.theme.UpcaError
 import pt.upcacare.app.ui.theme.UpcaMuted
 import pt.upcacare.app.ui.theme.UpcaSuccess
+import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTitle
 
 @Composable
@@ -424,7 +425,7 @@ private fun LoginForm(
 
     if (mostrarRecuperacao) {
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = {
                 if (!resetLoading) {

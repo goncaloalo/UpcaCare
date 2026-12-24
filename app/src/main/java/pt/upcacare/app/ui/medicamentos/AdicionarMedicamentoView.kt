@@ -76,6 +76,7 @@ import pt.upcacare.app.ui.theme.UpcaBorder
 import pt.upcacare.app.ui.theme.UpcaError
 import pt.upcacare.app.ui.theme.UpcaFieldBackground
 import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSurface
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -587,7 +588,7 @@ fun AdicionarMedicamentoView(
 
     if (apresentacoes.isNotEmpty()) {
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { apresentacoes = emptyList() },
             title = { Text("Escolha a apresentação") },
@@ -613,7 +614,7 @@ fun AdicionarMedicamentoView(
 
     codigoSemRegisto?.let { codigo ->
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { codigoSemRegisto = null },
             title = { Text("Identificar medicamento") },
@@ -639,7 +640,7 @@ fun AdicionarMedicamentoView(
 
     duplicadoDe?.let { existente ->
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { duplicadoDe = null },
             title = { Text("Possível duplicação") },
@@ -669,7 +670,7 @@ fun AdicionarMedicamentoView(
             is24Hour = true
         )
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { aMostrarSeletorHora = false },
             title = { Text(if (indiceHorarioAEditar == null) "Novo horário" else "Editar horário") },

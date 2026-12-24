@@ -67,6 +67,7 @@ import pt.upcacare.app.ui.theme.UpcaFieldBackground
 import pt.upcacare.app.ui.theme.UpcaMuted
 import pt.upcacare.app.ui.theme.UpcaPlaceholder
 import pt.upcacare.app.ui.theme.UpcaSuccess
+import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTitle
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -341,7 +342,7 @@ fun ProfileView(
         var pwNova by remember { mutableStateOf("") }
         var pwConfirmar by remember { mutableStateOf("") }
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { if (!uiState.isUpdatingSecurity) mostrarAlterarPassword = false },
             title = { Text("Alterar palavra-passe", style = MaterialTheme.typography.titleLarge, color = UpcaTitle) },
@@ -410,7 +411,7 @@ fun ProfileView(
     if (mostrarEliminarConta && onContaEliminada != null) {
         var pwConfirmacao by remember { mutableStateOf("") }
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { if (!uiState.isUpdatingSecurity) mostrarEliminarConta = false },
             title = { Text("Eliminar conta", style = MaterialTheme.typography.titleLarge, color = UpcaError) },

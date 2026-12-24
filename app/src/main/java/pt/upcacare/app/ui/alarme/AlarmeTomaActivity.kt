@@ -56,6 +56,7 @@ import pt.upcacare.app.ui.theme.UpcaError
 import pt.upcacare.app.ui.theme.UpcaErrorSoft
 import pt.upcacare.app.ui.theme.UpcaMuted
 import pt.upcacare.app.ui.theme.UpcaSuccess
+import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTitle
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -221,7 +222,7 @@ private fun AlarmeTomaEcra(
                     enabled = !aProcessar,
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.5.dp, UpcaBorder),
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = UpcaBlue),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = UpcaSurface, contentColor = UpcaBlue),
                     modifier = Modifier.fillMaxWidth().height(96.dp)
                 ) {
                     Text("Adiar", fontSize = 32.sp, fontWeight = FontWeight.Bold)
@@ -266,7 +267,7 @@ private fun AlarmeTomaEcra(
                     enabled = !aProcessar,
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.5.dp, UpcaBorder),
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = UpcaBlue),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = UpcaSurface, contentColor = UpcaBlue),
                     modifier = Modifier.fillMaxWidth().height(80.dp)
                 ) {
                     Text("Hora personalizada", fontSize = 26.sp, fontWeight = FontWeight.Bold)
@@ -294,7 +295,7 @@ private fun AlarmeTomaEcra(
             is24Hour = true
         )
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { if (!aProcessar) aEscolherHora = false },
             title = { Text("Escolher hora", fontWeight = FontWeight.Bold, color = UpcaTitle) },

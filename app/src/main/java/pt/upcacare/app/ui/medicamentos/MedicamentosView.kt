@@ -20,8 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -74,6 +76,7 @@ import pt.upcacare.app.ui.theme.UpcaBorder
 import pt.upcacare.app.ui.theme.UpcaError
 import pt.upcacare.app.ui.theme.UpcaErrorSoft
 import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTitle
 import java.text.DateFormat
 import java.util.Calendar
@@ -101,6 +104,15 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
     var verNaoSincronizados by rememberSaveable { mutableStateOf(false) }
     var aGuardar by remember { mutableStateOf(false) }
     var erro by remember { mutableStateOf<String?>(null) }
+    var pesquisa by rememberSaveable { mutableStateOf("") }
+    val listaFiltrada = remember(lista, pesquisa) {
+        val termo = pesquisa.trim()
+        if (termo.isEmpty()) lista
+        else lista.filter {
+            it.nome.contains(termo, ignoreCase = true) ||
+                it.principioAtivo.contains(termo, ignoreCase = true)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -192,12 +204,44 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
 
+        if (lista.isNotEmpty()) {
+            OutlinedTextField(
+                value = pesquisa,
+                onValueChange = { pesquisa = it.take(80) },
+                placeholder = { Text("Pesquisar medicamento ou princípio ativo") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = UpcaMuted) },
+                trailingIcon = {
+                    if (pesquisa.isNotEmpty()) {
+                        IconButton(onClick = { pesquisa = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Limpar pesquisa")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = UpcaControlShape,
+                colors = upcaTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(lista, key = { it.id }) { medicamento ->
+            if (lista.isNotEmpty() && listaFiltrada.isEmpty()) {
+                item {
+                    UpcaCard(Modifier.fillMaxWidth()) {
+                        Text(
+                            "Nenhum medicamento encontrado para \"${pesquisa.trim()}\".",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = UpcaMuted,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            }
+            items(listaFiltrada, key = { it.id }) { medicamento ->
                 val resumo = listOfNotNull(
                     medicamento.dosagem.takeIf { it.isNotBlank() },
                     medicamento.frequencia.takeIf { it.isNotBlank() },
@@ -385,7 +429,7 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
         val tomas = registo?.tomas.orEmpty().filter { it.medicamentoId == medicamentoSelecionado.id }
         val prevista = tomas.firstOrNull { it.id == tomaPendenteId }?.prevista
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { if (!aGuardar) tomaPendenteId = null },
             title = { Text(if (tomaPendenteRealizada) "Confirmar toma" else "Registar toma não realizada") },
@@ -448,7 +492,7 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
         )
 
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { if (!aGuardar) selecionadoId = null },
             title = { Text(medicamentoSelecionado.nome, style = MaterialTheme.typography.titleLarge) },
@@ -580,7 +624,7 @@ private fun DialogRegistosNaoSincronizados(
     val semRegistos = sincronizacao.falhas.isEmpty() && sincronizacao.pendentes.isEmpty()
 
     AlertDialog(
-        containerColor = Color.White,
+        containerColor = UpcaSurface,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = onFechar,
         title = { Text("Registos por sincronizar") },
@@ -756,7 +800,7 @@ private fun DialogConfirmarExclusao(
     onConfirmar: () -> Unit
 ) {
     AlertDialog(
-        containerColor = Color.White,
+        containerColor = UpcaSurface,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = { if (!aGuardar) onCancelar() },
         title = { Text("Excluir medicamento") },
@@ -790,7 +834,7 @@ private fun DialogTomaIndependente(
     var aEscolherHora by remember { mutableStateOf(false) }
 
     AlertDialog(
-        containerColor = Color.White,
+        containerColor = UpcaSurface,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = { if (!aGuardar) onCancelar() },
         title = { Text("Registar toma independente") },
@@ -855,7 +899,7 @@ private fun DialogTomaIndependente(
             is24Hour = true
         )
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { aEscolherHora = false },
             title = { Text("Hora da toma") },
@@ -902,7 +946,7 @@ private fun DialogEditarMedicamento(
     val fieldColors = upcaTextFieldColors()
 
     AlertDialog(
-        containerColor = Color.White,
+        containerColor = UpcaSurface,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = { if (!aGuardar) onCancelar() },
         title = { Text("Editar medicamento", style = MaterialTheme.typography.titleLarge) },
