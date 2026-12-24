@@ -24,10 +24,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -62,10 +68,18 @@ import androidx.navigation.compose.rememberNavController
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import pt.upcacare.app.Screen
+import pt.upcacare.app.ui.components.UpcaControlShape
+import pt.upcacare.app.ui.components.UpcaPrimaryButton
+import pt.upcacare.app.ui.components.upcaTextFieldColors
 import pt.upcacare.app.ui.register.RegisterForm
 import pt.upcacare.app.ui.register.RegisterViewModel
 import pt.upcacare.app.ui.register.RegisterViewState
+import pt.upcacare.app.ui.theme.UpcaBlue
 import pt.upcacare.app.ui.theme.UpcaCareTheme
+import pt.upcacare.app.ui.theme.UpcaError
+import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSuccess
+import pt.upcacare.app.ui.theme.UpcaTitle
 
 @Composable
 fun LoginView(
@@ -92,6 +106,8 @@ fun LoginView(
         onLoginEmailChange = { loginViewModel.updateEmail(it) },
         onLoginPasswordChange = { loginViewModel.updatePassword(it) },
         onLogin = { loginViewModel.login(navigateHome) },
+        onSendPasswordReset = { loginViewModel.enviarRecuperacaoPassword(it) },
+        onClearPasswordReset = { loginViewModel.limparEstadoRecuperacao() },
         onRegisterNomeChange = { registerViewModel.updateNome(it) },
         onRegisterEmailChange = { registerViewModel.updateEmail(it) },
         onRegisterTelefoneChange = { registerViewModel.updateTelefone(it) },
@@ -113,6 +129,8 @@ private fun AuthContent(
     onLoginEmailChange: (String) -> Unit,
     onLoginPasswordChange: (String) -> Unit,
     onLogin: () -> Unit,
+    onSendPasswordReset: (String) -> Unit = {},
+    onClearPasswordReset: () -> Unit = {},
     onRegisterNomeChange: (String) -> Unit,
     onRegisterEmailChange: (String) -> Unit,
     onRegisterTelefoneChange: (String) -> Unit,
@@ -288,9 +306,14 @@ private fun AuthContent(
                         password = loginState.password,
                         isLoading = loginState.isLoading,
                         errorMessage = loginState.error,
+                        resetLoading = loginState.resetLoading,
+                        resetMessage = loginState.resetMessage,
+                        resetError = loginState.resetError,
                         onEmailChange = onLoginEmailChange,
                         onPasswordChange = onLoginPasswordChange,
-                        onLogin = onLogin
+                        onLogin = onLogin,
+                        onSendPasswordReset = onSendPasswordReset,
+                        onClearPasswordReset = onClearPasswordReset
                     )
                     1 -> RegisterForm(
                         uiState = registerState,
@@ -315,12 +338,19 @@ private fun LoginForm(
     password: String,
     isLoading: Boolean,
     errorMessage: String?,
+    resetLoading: Boolean = false,
+    resetMessage: String? = null,
+    resetError: String? = null,
     onEmailChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onLogin: () -> Unit,
+    onSendPasswordReset: (String) -> Unit = {},
+    onClearPasswordReset: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var mostrarRecuperacao by rememberSaveable { mutableStateOf(false) }
+    var emailRecuperacao by rememberSaveable { mutableStateOf("") }
     val submit = { if (!isLoading) onLogin() }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -357,8 +387,26 @@ private fun LoginForm(
                 keyboardActions = KeyboardActions(onDone = { submit() })
             )
 
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                TextButton(
+                    enabled = !isLoading,
+                    onClick = {
+                        emailRecuperacao = email
+                        onClearPasswordReset()
+                        mostrarRecuperacao = true
+                    }
+                ) {
+                    Text(
+                        "Esqueci-me da palavra-passe",
+                        color = UpcaBlue,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
             if (errorMessage != null) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(errorMessage, style = authTextStyle(12, AuthErrorColor))
             }
             Spacer(Modifier.height(16.dp))
@@ -371,6 +419,70 @@ private fun LoginForm(
             modifier = Modifier
                 .navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
+        )
+    }
+
+    if (mostrarRecuperacao) {
+        AlertDialog(
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            onDismissRequest = {
+                if (!resetLoading) {
+                    mostrarRecuperacao = false
+                    onClearPasswordReset()
+                }
+            },
+            title = {
+                Text("Recuperar palavra-passe", style = MaterialTheme.typography.titleLarge, color = UpcaTitle)
+            },
+            text = {
+                Column {
+                    Text(
+                        "Introduza o email associado à sua conta para receber um link de redefinição.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = UpcaMuted
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = emailRecuperacao,
+                        onValueChange = { emailRecuperacao = it },
+                        label = { Text("Email") },
+                        singleLine = true,
+                        enabled = !resetLoading,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        shape = UpcaControlShape,
+                        colors = upcaTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    resetError?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, color = UpcaError, style = MaterialTheme.typography.bodySmall)
+                    }
+                    resetMessage?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, color = UpcaSuccess, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                    }
+                }
+            },
+            confirmButton = {
+                UpcaPrimaryButton(
+                    enabled = !resetLoading,
+                    onClick = { onSendPasswordReset(emailRecuperacao) }
+                ) {
+                    Text(if (resetLoading) "A enviar…" else "Enviar link")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !resetLoading,
+                    onClick = {
+                        mostrarRecuperacao = false
+                        onClearPasswordReset()
+                    }
+                ) {
+                    Text("Fechar", color = UpcaMuted)
+                }
+            }
         )
     }
 }

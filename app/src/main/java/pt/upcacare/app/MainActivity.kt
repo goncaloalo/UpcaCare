@@ -177,6 +177,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val irParaLogin: () -> Unit = {
+                uiScope.launch {
+                    rotaComVoltar = null
+                    pagerState.scrollToPage(0)
+                    navController.navigate(Screen.Login.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            }
+
             val realizarLogout: () -> Unit = {
                 uiScope.launch {
                     SessaoHelper.terminarSessao(this@MainActivity)
@@ -477,7 +487,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                     2 -> CalendarioView()
                                     3 -> ExamesView()
-                                    4 -> ProfileView(onLogout = realizarLogout)
+                                    4 -> ProfileView(onLogout = realizarLogout, onContaEliminada = irParaLogin)
                                 }
                             }
                         }
@@ -532,7 +542,7 @@ class MainActivity : ComponentActivity() {
                             AlertasView()
                         }
                         composable(route = Screen.Profile.route) {
-                            ProfileView(onLogout = realizarLogout)
+                            ProfileView(onLogout = realizarLogout, onContaEliminada = irParaLogin)
                         }
                         composable(route = Screen.Login.route) {
                             LoginView(

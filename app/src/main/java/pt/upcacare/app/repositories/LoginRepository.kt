@@ -26,10 +26,20 @@ class LoginRepository @Inject constructor(
                 auditoria.registar(user.uid, "login", "users", user.uid)
                 emit(ResultWrapper.Success(user))
             } else {
-                emit(ResultWrapper.Error("User is null"))
+                emit(ResultWrapper.Error("Não foi possível iniciar sessão."))
             }
         } catch (e: Exception) {
-            emit(ResultWrapper.Error(e.localizedMessage ?: "Authentication failed"))
+            emit(ResultWrapper.Error(AuthErrorMapper.mensagem(e, "Não foi possível iniciar sessão.")))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun recuperarPassword(email: String): Flow<ResultWrapper<Unit>> = flow {
+        try {
+            emit(ResultWrapper.Loading())
+            auth.sendPasswordResetEmail(email).await()
+            emit(ResultWrapper.Success(Unit))
+        } catch (e: Exception) {
+            emit(ResultWrapper.Error(AuthErrorMapper.mensagem(e, "Não foi possível enviar o email de recuperação.")))
         }
     }.flowOn(Dispatchers.IO)
 }

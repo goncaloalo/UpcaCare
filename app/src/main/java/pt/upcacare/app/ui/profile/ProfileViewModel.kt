@@ -1,10 +1,12 @@
 package pt.upcacare.app.ui.profile
 
+import android.content.Context
 import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.Timestamp
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
@@ -25,14 +27,18 @@ data class ProfileViewState(
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val error: String? = null,
-    val message: String? = null
+    val message: String? = null,
+    val isUpdatingSecurity: Boolean = false,
+    val securityError: String? = null,
+    val securityMessage: String? = null
 ) {
     val emailAlterado: Boolean get() = email.trim() != emailOriginal
 }
 
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
-    private val profileRepository: ProfileRepository
+    private val profileRepository: ProfileRepository,
+    @param:ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProfileViewState())
@@ -127,7 +133,71 @@ class ProfileViewModel @Inject constructor(
                 is ResultWrapper.Error -> {
                     _uiState.value = _uiState.value.copy(
                         isSaving = false,
-                        error = result.message ?: "Não foi possível guardar as alterações"
+                        error = result.message ?: "Não foi possível guardar as alterações."
+                    )
+                }
+            }
+        }.launchIn(viewModelScope)
+    }
+
+    fun limparEstadoSeguranca() {
+        _uiState.value = _uiState.value.copy(securityError = null, securityMessage = null)
+    }
+
+    fun alterarPassword(passwordAtual: String, novaPassword: String, confirmarNova: String, onSuccess: () -> Unit) {
+        if (passwordAtual.isBlank()) {
+            _uiState.value = _uiState.value.copy(securityError = "Introduza a palavra-passe atual.")
+            return
+        }
+        if (novaPassword.length < 6) {
+            _uiState.value = _uiState.value.copy(securityError = "A nova palavra-passe deve ter pelo menos 6 caracteres.")
+            return
+        }
+        if (novaPassword != confirmarNova) {
+            _uiState.value = _uiState.value.copy(securityError = "As novas palavras-passe não coincidem.")
+            return
+        }
+        profileRepository.alterarPassword(passwordAtual, novaPassword).onEach { result ->
+            when (result) {
+                is ResultWrapper.Loading -> {
+                    _uiState.value = _uiState.value.copy(isUpdatingSecurity = true, securityError = null, securityMessage = null)
+                }
+                is ResultWrapper.Success -> {
+                    _uiState.value = _uiState.value.copy(
+                        isUpdatingSecurity = false,
+                        securityError = null,
+                        message = "Palavra-passe alterada com sucesso."
+                    )
+                    onSuccess()
+                }
+                is ResultWrapper.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        isUpdatingSecurity = false,
+                        securityError = result.message ?: "Não foi possível alterar a palavra-passe."
+                    )
+                }
+            }
+        }.launchIn(viewModelScope)
+    }
+
+    fun eliminarConta(passwordAtual: String, onDeleted: () -> Unit) {
+        if (passwordAtual.isBlank()) {
+            _uiState.value = _uiState.value.copy(securityError = "Confirme com a sua palavra-passe atual.")
+            return
+        }
+        profileRepository.eliminarConta(context, passwordAtual).onEach { result ->
+            when (result) {
+                is ResultWrapper.Loading -> {
+                    _uiState.value = _uiState.value.copy(isUpdatingSecurity = true, securityError = null)
+                }
+                is ResultWrapper.Success -> {
+                    _uiState.value = _uiState.value.copy(isUpdatingSecurity = false, securityError = null)
+                    onDeleted()
+                }
+                is ResultWrapper.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        isUpdatingSecurity = false,
+                        securityError = result.message ?: "Não foi possível eliminar a conta."
                     )
                 }
             }

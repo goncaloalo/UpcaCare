@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -51,6 +52,7 @@ import pt.upcacare.app.ui.components.UpcaCard
 import pt.upcacare.app.ui.components.UpcaControlShape
 import pt.upcacare.app.ui.components.UpcaIconBadge
 import pt.upcacare.app.ui.components.UpcaPrimaryButton
+import pt.upcacare.app.ui.components.UpcaSecondaryButton
 import pt.upcacare.app.ui.components.UpcaSectionLabel
 import pt.upcacare.app.ui.components.upcaTextFieldColors
 import pt.upcacare.app.ui.login.CalendarIcon
@@ -74,13 +76,16 @@ import java.util.TimeZone
 @Composable
 fun ProfileView(
     modifier: Modifier = Modifier,
-    onLogout: (() -> Unit)? = null
+    onLogout: (() -> Unit)? = null,
+    onContaEliminada: (() -> Unit)? = null
 ) {
 
     val viewModel: ProfileViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsState()
 
     var showDatePicker by remember { mutableStateOf(false) }
+    var mostrarAlterarPassword by remember { mutableStateOf(false) }
+    var mostrarEliminarConta by remember { mutableStateOf(false) }
     // O calendário devolve a data em UTC, por isso formatamos também em UTC
     val formatoData = remember {
         SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).apply {
@@ -279,10 +284,43 @@ fun ProfileView(
             }
         }
 
+        UpcaCard(Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Segurança da conta", style = MaterialTheme.typography.titleMedium, color = UpcaTitle)
+                UpcaSecondaryButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentColor = UpcaBlue,
+                    borderColor = UpcaBlue.copy(alpha = 0.35f),
+                    enabled = !uiState.isSaving && !uiState.isUpdatingSecurity,
+                    onClick = {
+                        viewModel.limparEstadoSeguranca()
+                        mostrarAlterarPassword = true
+                    }
+                ) {
+                    Text("Alterar palavra-passe", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (onContaEliminada != null) {
+                    TextButton(
+                        enabled = !uiState.isSaving && !uiState.isUpdatingSecurity,
+                        onClick = {
+                            viewModel.limparEstadoSeguranca()
+                            mostrarEliminarConta = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Eliminar conta e dados", color = UpcaError, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+        }
+
         if (onLogout != null) {
             OutlinedButton(
                 onClick = onLogout,
-                enabled = !uiState.isSaving,
+                enabled = !uiState.isSaving && !uiState.isUpdatingSecurity,
                 shape = UpcaControlShape,
                 border = BorderStroke(1.5.dp, UpcaError.copy(alpha = 0.4f)),
                 colors = ButtonDefaults.outlinedButtonColors(
@@ -296,5 +334,128 @@ fun ProfileView(
                 Text("Terminar sessão", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+    }
+
+    if (mostrarAlterarPassword) {
+        var pwAtual by remember { mutableStateOf("") }
+        var pwNova by remember { mutableStateOf("") }
+        var pwConfirmar by remember { mutableStateOf("") }
+        AlertDialog(
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            onDismissRequest = { if (!uiState.isUpdatingSecurity) mostrarAlterarPassword = false },
+            title = { Text("Alterar palavra-passe", style = MaterialTheme.typography.titleLarge, color = UpcaTitle) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = pwAtual,
+                        onValueChange = { pwAtual = it },
+                        label = { Text("Palavra-passe atual") },
+                        singleLine = true,
+                        enabled = !uiState.isUpdatingSecurity,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = UpcaControlShape,
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = pwNova,
+                        onValueChange = { pwNova = it },
+                        label = { Text("Nova palavra-passe") },
+                        singleLine = true,
+                        enabled = !uiState.isUpdatingSecurity,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = UpcaControlShape,
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = pwConfirmar,
+                        onValueChange = { pwConfirmar = it },
+                        label = { Text("Confirmar nova palavra-passe") },
+                        singleLine = true,
+                        enabled = !uiState.isUpdatingSecurity,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = UpcaControlShape,
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    uiState.securityError?.let {
+                        Text(it, color = UpcaError, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                UpcaPrimaryButton(
+                    enabled = !uiState.isUpdatingSecurity,
+                    onClick = {
+                        viewModel.alterarPassword(pwAtual, pwNova, pwConfirmar) {
+                            mostrarAlterarPassword = false
+                        }
+                    }
+                ) { Text(if (uiState.isUpdatingSecurity) "A guardar…" else "Guardar") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !uiState.isUpdatingSecurity,
+                    onClick = { mostrarAlterarPassword = false }
+                ) { Text("Cancelar", color = UpcaMuted) }
+            }
+        )
+    }
+
+    if (mostrarEliminarConta && onContaEliminada != null) {
+        var pwConfirmacao by remember { mutableStateOf("") }
+        AlertDialog(
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            onDismissRequest = { if (!uiState.isUpdatingSecurity) mostrarEliminarConta = false },
+            title = { Text("Eliminar conta", style = MaterialTheme.typography.titleLarge, color = UpcaError) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Esta ação é irreversível. Serão eliminados os seus medicamentos, tomas, exames, alertas, fotografias e documentos do cofre neste dispositivo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = UpcaMuted
+                    )
+                    OutlinedTextField(
+                        value = pwConfirmacao,
+                        onValueChange = { pwConfirmacao = it },
+                        label = { Text("Confirme com a palavra-passe atual") },
+                        singleLine = true,
+                        enabled = !uiState.isUpdatingSecurity,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = UpcaControlShape,
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    uiState.securityError?.let {
+                        Text(it, color = UpcaError, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                UpcaPrimaryButton(
+                    enabled = !uiState.isUpdatingSecurity,
+                    containerColor = UpcaError,
+                    onClick = {
+                        viewModel.eliminarConta(pwConfirmacao) {
+                            mostrarEliminarConta = false
+                            onContaEliminada()
+                        }
+                    }
+                ) { Text(if (uiState.isUpdatingSecurity) "A eliminar…" else "Eliminar conta") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !uiState.isUpdatingSecurity,
+                    onClick = { mostrarEliminarConta = false }
+                ) { Text("Cancelar", color = UpcaMuted) }
+            }
+        )
     }
 }
