@@ -2,6 +2,8 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 
 const apiKey = defineSecret("MYHEALTHBOX_API_KEY");
+const geminiApiKey = defineSecret("GEMINI_API_KEY");
+const GEMINI_MODEL = "gemini-2.5-flash";
 
 // Cache limitada em memória para evitar chamadas repetidas à myHealthbox em instâncias quentes.
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -143,4 +145,84 @@ exports.consultaMedicamentoEan = onCall({
   const registo = registos.length === 1 ? registos[0] : null;
   guardarCache(chaveCache, registo);
   return { registo };
+});
+
+exports.simplificarPreparacaoExame = onCall({
+  region: "europe-west1",
+  secrets: [geminiApiKey],
+  timeoutSeconds: 30,
+  maxInstances: 2
+}, async request => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Inicie sessão para simplificar instruções.");
+  }
+
+  const preparacao = typeof request.data?.preparacao === "string" ? request.data.preparacao.trim() : "";
+  const nomeExame = typeof request.data?.nomeExame === "string" ? request.data.nomeExame.trim().slice(0, 160) : "";
+
+  if (preparacao.length < 10 || preparacao.length > 3000) {
+    throw new HttpsError("invalid-argument", "As instruções de preparação devem ter entre 10 e 3000 caracteres.");
+  }
+
+  const chaveCache = `exame:${nomeExame.toLowerCase()}|${preparacao.toLowerCase()}`;
+  const emCache = lerCache(chaveCache);
+  if (emCache !== undefined) {
+    return { simplificada: emCache };
+  }
+
+  const promptSistema =
+    "És um assistente que reescreve instruções de preparação de exames médicos em português europeu simples e claro, " +
+    "pensado para utentes idosos. Regras obrigatórias:\n" +
+    "- Usa frases curtas e uma lista de pontos simples começados por '• '.\n" +
+    "- Mantém rigorosamente apenas a informação presente no texto original (horas de jejum, líquidos, documentos, horários).\n" +
+    "- NUNCA inventes cuidados, NUNCA faças diagnósticos e NUNCA recomendes alterar ou suspender medicação salvo se o texto original o disser explicitamente.\n" +
+    "- Devolve apenas a lista simplificada, sem introduções nem markdown com asteriscos.";
+
+  const promptUtilizador = (nomeExame ? `Exame: ${nomeExame}\n` : "") + `Instruções originais:\n${preparacao}`;
+
+  let resposta;
+  try {
+    resposta = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": geminiApiKey.value()
+        },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: promptSistema }] },
+          contents: [{ role: "user", parts: [{ text: promptUtilizador }] }],
+          generationConfig: {
+            temperature: 0.2,
+            maxOutputTokens: 400
+          }
+        }),
+        redirect: "error",
+        signal: AbortSignal.timeout(15000)
+      }
+    );
+  } catch {
+    throw new HttpsError("unavailable", "Não foi possível contactar o serviço de simplificação.");
+  }
+
+  if ([402, 429].includes(resposta.status)) {
+    throw new HttpsError("resource-exhausted", "Limite de simplificações atingido. Tente mais tarde.");
+  }
+  if (!resposta.ok) {
+    throw new HttpsError("unavailable", "O serviço de simplificação está temporariamente indisponível.");
+  }
+
+  const json = await resposta.json();
+  const texto = json?.candidates?.[0]?.content?.parts
+    ?.map(parte => parte?.text || "")
+    .join("")
+    .trim();
+
+  if (!texto) {
+    throw new HttpsError("unavailable", "Não foi possível gerar uma versão simplificada.");
+  }
+
+  guardarCache(chaveCache, texto);
+  return { simplificada: texto };
 });

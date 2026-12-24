@@ -97,6 +97,7 @@ class ExameRepository @Inject constructor(
                     "dataHora" to exame.dataHora,
                     "local" to exame.local,
                     "preparacao" to exame.preparacao,
+                    "preparacaoSimplificada" to FieldValue.delete(),
                     "lembrete" to exame.lembrete,
                     "lembretesMinutos" to exame.lembretesMinutos,
                     "lembretesEnviados" to emptyList<Long>(),
@@ -124,6 +125,21 @@ class ExameRepository @Inject constructor(
             emit(ResultWrapper.Success(Unit))
         } catch (e: Exception) {
             emit(ResultWrapper.Error(e.localizedMessage ?: "Não foi possível remover o exame"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun guardarPreparacaoSimplificada(id: String, simplificada: String): Flow<ResultWrapper<String>> = flow {
+        try {
+            emit(ResultWrapper.Loading())
+            val uid = auth.currentUser?.uid
+            if (uid == null) {
+                emit(ResultWrapper.Error("Sessão não iniciada"))
+                return@flow
+            }
+            exames(uid).document(id).update("preparacaoSimplificada", simplificada).await()
+            emit(ResultWrapper.Success(simplificada))
+        } catch (e: Exception) {
+            emit(ResultWrapper.Error(e.localizedMessage ?: "Não foi possível guardar a versão simplificada"))
         }
     }.flowOn(Dispatchers.IO)
 }
