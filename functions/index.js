@@ -1,57 +1,15 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
+const { normalizarGtin, registoDeProduto, criarCacheTtl } = require("./lib");
 
 const apiKey = defineSecret("MYHEALTHBOX_API_KEY");
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
 const GEMINI_MODEL = "gemini-2.5-flash";
 
-// Cache limitada em memória para evitar chamadas repetidas à myHealthbox em instâncias quentes.
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const CACHE_MAX_ENTRADAS = 500;
-const cacheRegistos = new Map();
-
-function lerCache(chave) {
-  const entrada = cacheRegistos.get(chave);
-  if (!entrada) return undefined;
-  if (Date.now() > entrada.expiraEm) {
-    cacheRegistos.delete(chave);
-    return undefined;
-  }
-  return entrada.valor;
-}
-
-function guardarCache(chave, valor) {
-  if (cacheRegistos.size >= CACHE_MAX_ENTRADAS) {
-    const maisAntiga = cacheRegistos.keys().next().value;
-    if (maisAntiga !== undefined) cacheRegistos.delete(maisAntiga);
-  }
-  cacheRegistos.set(chave, { valor, expiraEm: Date.now() + CACHE_TTL_MS });
-}
-
-function normalizarGtin(codigo) {
-  if (typeof codigo !== "string" || !/^\d{8}$|^\d{12,14}$/.test(codigo)) return null;
-
-  const digitos = codigo.split("").map(Number);
-  const controlo = digitos.pop();
-  const soma = digitos.reverse().reduce((total, digito, indice) => {
-    return total + digito * (indice % 2 === 0 ? 3 : 1);
-  }, 0);
-
-  if ((10 - soma % 10) % 10 !== controlo) return null;
-  return codigo.padStart(14, "0");
-}
-
-function registoDeProduto(produto, gtin) {
-  // O NMAN português da fonte INFOMED identifica uma apresentação pelo CNP.
-  const registo = /^pt_hum_([0-9]{7})$/.exec(produto.nman_code || "");
-  if (!registo) return null;
-
-  const codigos = [produto.ean_code, produto.barcode]
-    .flatMap(valor => String(valor || "").match(/\b\d{8,14}\b/g) || []);
-  if (!codigos.some(codigo => normalizarGtin(codigo) === gtin)) return null;
-
-  return registo[1];
-}
+// Cache limitada em memória para evitar chamadas repetidas em instâncias quentes.
+const cacheRegistos = criarCacheTtl(500, 24 * 60 * 60 * 1000);
+const lerCache = chave => cacheRegistos.ler(chave);
+const guardarCache = (chave, valor) => cacheRegistos.guardar(chave, valor);
 
 async function procurar(codigo, campo) {
   const url = new URL("https://api.myhealthbox.eu/fulltext");

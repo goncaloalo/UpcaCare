@@ -254,8 +254,29 @@ internal fun responderPergunta(
         return responderTomasHoje(tomasAtivas, nomesMed, agora, formatoHora)
     }
 
+    // Exames com jejum
+    if (contemAlgum(texto, "jejum")) {
+        val comJejum = dados.exames
+            .filter {
+                it.estado == "agendado" &&
+                    (it.dataHora?.toDate()?.time ?: 0L) >= agora &&
+                    (normalizar(it.preparacao.orEmpty()).contains("jejum") ||
+                        normalizar(it.preparacaoSimplificada.orEmpty()).contains("jejum"))
+            }
+            .sortedBy { it.dataHora?.toDate()?.time }
+        if (comJejum.isEmpty()) {
+            return RespostaAssistente("Não tem exames futuros com indicação de jejum registada.", AtalhoAssistente.EXAMES)
+        }
+        val linhas = comJejum.take(5).joinToString("\n") { exame ->
+            val data = exame.dataHora?.toDate()?.let { formatoDataCompleta.format(it) } ?: "Sem data"
+            val textoPrep = exame.preparacaoSimplificada?.takeIf { it.isNotBlank() } ?: exame.preparacao.orEmpty()
+            "• ${exame.nome ?: "Exame"} — $data\n  $textoPrep"
+        }
+        return RespostaAssistente("Exames futuros com jejum (${comJejum.size}):\n$linhas", AtalhoAssistente.EXAMES)
+    }
+
     // Exames
-    if (contemAlgum(texto, "exame", "exames", "consulta", "consultas", "jejum", "preparacao")) {
+    if (contemAlgum(texto, "exame", "exames", "consulta", "consultas", "preparacao")) {
         val proximos = dados.exames
             .filter { it.estado == "agendado" && (it.dataHora?.toDate()?.time ?: 0L) >= agora }
             .sortedBy { it.dataHora?.toDate()?.time }
@@ -265,10 +286,35 @@ internal fun responderPergunta(
         val linhas = proximos.take(5).joinToString("\n") { exame ->
             val data = exame.dataHora?.toDate()?.let { formatoDataCompleta.format(it) } ?: "Sem data"
             val local = exame.local?.takeIf { it.isNotBlank() }?.let { "\n  Local: $it" } ?: ""
-            val prep = exame.preparacao?.takeIf { it.isNotBlank() }?.let { "\n  Preparação: $it" } ?: ""
+            val prepTexto = exame.preparacaoSimplificada?.takeIf { it.isNotBlank() } ?: exame.preparacao
+            val prep = prepTexto?.takeIf { it.isNotBlank() }?.let { "\n  Preparação: $it" } ?: ""
             "• ${exame.nome ?: "Exame"} — $data$local$prep"
         }
         return RespostaAssistente("Próximos exames (${proximos.size}):\n$linhas", AtalhoAssistente.EXAMES)
+    }
+
+    // Previsão de duração do stock
+    if (contemAlgum(texto, "quando acaba", "quantos dias", "dura o stock", "duracao do stock")) {
+        val horariosPorId = dados.medicamentos.associate { it.id to it.horarios.size }
+        val previsoes = dados.stock.mapNotNull { item ->
+            val disponivel = item.disponivel ?: return@mapNotNull null
+            val porDia = horariosPorId[item.id] ?: 0
+            if (porDia <= 0) return@mapNotNull null
+            val dias = disponivel / porDia
+            val rotuloDias = when (dias) {
+                0L -> "menos de 1 dia"
+                1L -> "~1 dia"
+                else -> "~$dias dias"
+            }
+            "• ${item.nome}: $disponivel doses ($rotuloDias, $porDia/dia)"
+        }
+        if (previsoes.isEmpty()) {
+            return RespostaAssistente(
+                "Não há medicamentos com stock e horários diários configurados para calcular a duração.",
+                AtalhoAssistente.STOCK
+            )
+        }
+        return RespostaAssistente("Estimativa de duração do stock:\n${previsoes.joinToString("\n")}", AtalhoAssistente.STOCK)
     }
 
     // Stock

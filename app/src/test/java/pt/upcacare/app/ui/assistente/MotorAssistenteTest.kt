@@ -170,4 +170,19 @@ class MotorAssistenteTest {
         val resp = responderPergunta("qual vai ser o tempo em Lisboa?", dadosBase, agora, fuso)
         assertTrue(resp.texto.contains("Não percebi"))
     }
+
+    @Test
+    fun respondeExamesComJejumEDuracaoDoStock() {
+        val jejum = responderPergunta("Que exames têm jejum?", dadosBase, agora, fuso)
+        assertTrue(jejum.texto.contains("Análises clínicas"))
+        assertTrue(jejum.texto.contains("Jejum de 8 horas"))
+        assertEquals(AtalhoAssistente.EXAMES, jejum.atalho)
+
+        val duracao = responderPergunta("Quando acaba o meu stock?", dadosBase, agora, fuso)
+        assertTrue(duracao.texto.contains("Ben-u-ron"))
+        assertTrue(duracao.texto.contains("~1 dia"))
+        assertTrue(duracao.texto.contains("Brufen"))
+        assertTrue(duracao.texto.contains("~20 dias"))
+        assertEquals(AtalhoAssistente.STOCK, duracao.atalho)
+    }
 }
