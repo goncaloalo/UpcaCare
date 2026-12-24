@@ -41,7 +41,7 @@ data class ExamesViewState(
 @HiltViewModel
 class ExamesViewModel @Inject constructor(
     private val exameRepository: ExameRepository,
-    @ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ExamesViewState())

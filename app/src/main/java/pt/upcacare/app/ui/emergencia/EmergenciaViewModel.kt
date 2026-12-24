@@ -26,7 +26,7 @@ internal data class EstadoEmergencia(
 
 @HiltViewModel
 class EmergenciaViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val auth: FirebaseAuth,
     private val medicamentosRepository: MedicamentosRepository
 ) : ViewModel() {

@@ -3,6 +3,29 @@ const { defineSecret } = require("firebase-functions/params");
 
 const apiKey = defineSecret("MYHEALTHBOX_API_KEY");
 
+// Cache limitada em memória para evitar chamadas repetidas à myHealthbox em instâncias quentes.
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const CACHE_MAX_ENTRADAS = 500;
+const cacheRegistos = new Map();
+
+function lerCache(chave) {
+  const entrada = cacheRegistos.get(chave);
+  if (!entrada) return undefined;
+  if (Date.now() > entrada.expiraEm) {
+    cacheRegistos.delete(chave);
+    return undefined;
+  }
+  return entrada.valor;
+}
+
+function guardarCache(chave, valor) {
+  if (cacheRegistos.size >= CACHE_MAX_ENTRADAS) {
+    const maisAntiga = cacheRegistos.keys().next().value;
+    if (maisAntiga !== undefined) cacheRegistos.delete(maisAntiga);
+  }
+  cacheRegistos.set(chave, { valor, expiraEm: Date.now() + CACHE_TTL_MS });
+}
+
 function normalizarGtin(codigo) {
   if (typeof codigo !== "string" || !/^\d{8}$|^\d{12,14}$/.test(codigo)) return null;
 
@@ -81,6 +104,10 @@ exports.consultaMedicamentoEan = onCall({
       throw new HttpsError("invalid-argument", "Número de registo parcial inválido.");
     }
 
+    const chaveCache = `parcial:${parcial}`;
+    const emCache = lerCache(chaveCache);
+    if (emCache !== undefined) return { registo: emCache };
+
     const produtos = await procurar(parcial, "barcode");
     const registos = [...new Set(produtos.flatMap(produto => {
       const match = /^pt_hum_([0-9]{7})$/.exec(produto?.nman_code || "");
@@ -89,7 +116,9 @@ exports.consultaMedicamentoEan = onCall({
       return codigos.includes(match[1]) ? [match[1]] : [];
     }))];
 
-    return { registo: registos.length === 1 ? registos[0] : null };
+    const registo = registos.length === 1 ? registos[0] : null;
+    guardarCache(chaveCache, registo);
+    return { registo };
   }
 
   const codigo = request.data?.ean;
@@ -97,6 +126,10 @@ exports.consultaMedicamentoEan = onCall({
   if (!gtin || ![8, 13].includes(codigo.length)) {
     throw new HttpsError("invalid-argument", "EAN inválido.");
   }
+
+  const chaveCache = `gtin:${gtin}`;
+  const emCache = lerCache(chaveCache);
+  if (emCache !== undefined) return { registo: emCache };
 
   let produtos = await procurar(codigo, "barcode");
   let registos = [...new Set(produtos.map(produto => registoDeProduto(produto, gtin)).filter(Boolean))];
@@ -107,5 +140,7 @@ exports.consultaMedicamentoEan = onCall({
     registos = [...new Set(produtos.map(produto => registoDeProduto(produto, gtin)).filter(Boolean))];
   }
 
-  return { registo: registos.length === 1 ? registos[0] : null };
+  const registo = registos.length === 1 ? registos[0] : null;
+  guardarCache(chaveCache, registo);
+  return { registo };
 });

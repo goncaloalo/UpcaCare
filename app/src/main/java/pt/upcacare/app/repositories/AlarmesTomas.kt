@@ -11,6 +11,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.tasks.await
 import pt.upcacare.app.MainActivity
 
 /**
@@ -120,7 +122,24 @@ object AlarmesTomas {
         }
     }
 
-    private fun cancelarTodos(context: Context) {
+    suspend fun reagendarAposReinicio(context: Context) {
+        val app = context.applicationContext
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        val query = FirebaseFirestore.getInstance()
+            .collection("users").document(uid)
+            .collection("tomas").whereEqualTo("estado", "pendente")
+        val snapshot = runCatching { query.get().await() }.getOrNull()
+            ?: runCatching { query.get(Source.CACHE).await() }.getOrNull()
+            ?: return
+        synchronized(this) {
+            if (FirebaseAuth.getInstance().currentUser?.uid != uid) return
+            conta = uid
+            ultimasTomas = snapshot.documents
+            aplicar(app, uid, snapshot.documents)
+        }
+    }
+
+    fun cancelarTodos(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs.getStringSet(CHAVE, emptySet()).orEmpty().forEach { cancelarUma(context, it) }
         prefs.edit().remove(CHAVE).apply()

@@ -1,10 +1,14 @@
 package pt.upcacare.app
 
+import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import pt.upcacare.app.repositories.SessaoHelper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,8 +70,20 @@ internal class Protecao(private val activity: ComponentActivity) {
         val executor = activity.mainExecutor
         val prompt = BiometricPrompt.Builder(activity).setTitle("UpcaCare")
             .setSubtitle("Confirme a sua identidade neste dispositivo")
-        if (Build.VERSION.SDK_INT >= 29) prompt.setDeviceCredentialAllowed(true)
-        else prompt.setNegativeButton("Cancelar", executor) { _, _ -> pedido = null }
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                prompt.setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
+            }
+            Build.VERSION.SDK_INT == Build.VERSION_CODES.Q -> {
+                prompt.setDeviceCredentialAllowed(true)
+            }
+            else -> {
+                prompt.setNegativeButton("Cancelar", executor) { _, _ -> pedido = null }
+            }
+        }
         try {
             prompt.build().authenticate(sinal, executor, object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
@@ -181,8 +197,10 @@ internal class Protecao(private val activity: ComponentActivity) {
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Desbloquear", fontWeight = FontWeight.Medium) }
                         TextButton(onClick = {
-                            FirebaseAuth.getInstance().signOut()
-                            activity.finishAffinity()
+                            activity.lifecycleScope.launch {
+                                SessaoHelper.terminarSessao(activity)
+                                activity.finishAffinity()
+                            }
                         }) { Text("Terminar sessão", color = UpcaMuted) }
                     }
                 }

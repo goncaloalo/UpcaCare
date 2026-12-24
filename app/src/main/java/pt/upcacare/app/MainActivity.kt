@@ -67,15 +67,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import pt.upcacare.app.repositories.AtualizarTomasWorker
-import pt.upcacare.app.repositories.AuditoriaRepository
 import pt.upcacare.app.repositories.AlarmesTomas
 import pt.upcacare.app.repositories.NotificacoesHelper
 import pt.upcacare.app.repositories.NotificacoesWorker
+import pt.upcacare.app.repositories.SessaoHelper
 import pt.upcacare.app.ui.alertas.AlertasView
 import pt.upcacare.app.ui.assistente.AssistenteView
 import pt.upcacare.app.ui.assistente.AtalhoAssistente
@@ -135,10 +133,7 @@ class MainActivity : ComponentActivity() {
             val navController = rememberNavController()
             val pagerState = rememberPagerState(initialPage = 0) { ITENS_NAVEGACAO.size }
             val uiScope = rememberCoroutineScope()
-            var title by remember { mutableStateOf("UpcaCare") }
-            var isBaseScreen by remember { mutableStateOf(true) }
             var rotaComVoltar by rememberSaveable { mutableStateOf<String?>(null) }
-            var topBarActions by remember { mutableStateOf<@Composable () -> Unit>({}) }
             var acoesPrincipais by remember { mutableStateOf<@Composable () -> Unit>({}) }
 
             // Se já há sessão iniciada, arranca diretamente na Home
@@ -149,6 +144,49 @@ class MainActivity : ComponentActivity() {
             val entradaAtual by navController.currentBackStackEntryAsState()
             val rotaAtual = entradaAtual?.destination?.route
             val ecraAutenticacao = rotaAtual == Screen.Login.route || rotaAtual == Screen.Register.route
+
+            val title = remember(rotaAtual, pagerState.currentPage) {
+                when (rotaAtual) {
+                    Screen.Home.route -> when (pagerState.currentPage) {
+                        1 -> "Medicamentos"
+                        2 -> "Calendário"
+                        3 -> "Exames"
+                        4 -> "O meu perfil"
+                        else -> "UpcaCare"
+                    }
+                    "mais" -> "Mais"
+                    Screen.Assistente.route -> "Assistente virtual"
+                    Screen.Calendario.route -> "Calendário"
+                    Screen.Exames.route -> "Exames"
+                    Screen.Medicamentos.route -> "Medicamentos"
+                    Screen.AdicionarMedicamento.route -> "Adicionar medicamento"
+                    Screen.Alertas.route -> "Alertas e lembretes"
+                    Screen.Profile.route -> "O meu perfil"
+                    Screen.Login.route -> "Login"
+                    Screen.Register.route -> "Registo"
+                    else -> ferramentas.firstOrNull { "mais/${it.rota}" == rotaAtual }?.titulo ?: "UpcaCare"
+                }
+            }
+
+            val isBaseScreen = remember(rotaAtual, rotaComVoltar) {
+                when (rotaAtual) {
+                    Screen.Home.route, Screen.Calendario.route, Screen.Profile.route, Screen.Login.route -> true
+                    Screen.Exames.route -> rotaComVoltar != Screen.Exames.route
+                    Screen.Medicamentos.route -> rotaComVoltar != Screen.Medicamentos.route
+                    else -> false
+                }
+            }
+
+            val realizarLogout: () -> Unit = {
+                uiScope.launch {
+                    SessaoHelper.terminarSessao(this@MainActivity)
+                    rotaComVoltar = null
+                    pagerState.scrollToPage(0)
+                    navController.navigate(Screen.Login.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            }
 
             UpcaCareTheme {
                 Scaffold(
@@ -216,7 +254,7 @@ class MainActivity : ComponentActivity() {
                                 title = title,
                                 isBaseScreen = isBaseScreen,
                                 showBrand = rotaAtual == Screen.Home.route && pagerState.currentPage == 0,
-                                actions = if (mostrarAcoesPrincipais) acoesPrincipais else topBarActions
+                                actions = if (mostrarAcoesPrincipais) acoesPrincipais else ({})
                             )
                         }
                     },
@@ -227,8 +265,6 @@ class MainActivity : ComponentActivity() {
                         modifier = if (ecraAutenticacao) Modifier else Modifier.padding(innerPadding)
                     ) {
                         composable(route = Screen.Home.route) {
-                            isBaseScreen = true
-                            title = "UpcaCare"
                             val homeViewModel: HomeViewModel = hiltViewModel()
                             val homeState by homeViewModel.estado.collectAsState()
                             val alertasPorLer = homeState.alertasPorLer
@@ -407,39 +443,12 @@ class MainActivity : ComponentActivity() {
                                 acoesPrincipais = homeActions
                             }
                             LaunchedEffect(pagerState.currentPage) {
-                                isBaseScreen = true
-                                topBarActions = {}
-                                when (pagerState.currentPage) {
-                                    0 -> title = "UpcaCare"
-                                    1 -> {
-                                        title = "Medicamentos"
-                                        AtualizarTomasWorker.agendar(this@MainActivity)
-                                    }
-                                    2 -> title = "Calendário"
-                                    3 -> title = "Exames"
-                                    4 -> title = "O meu perfil"
+                                if (pagerState.currentPage == 1) {
+                                    AtualizarTomasWorker.agendar(this@MainActivity)
                                 }
                             }
                             BackHandler(enabled = pagerState.currentPage != 0) {
                                 uiScope.launch { pagerState.animateScrollToPage(0) }
-                            }
-                            val realizarLogout: () -> Unit = {
-                                uiScope.launch {
-                                    // RF03 – regista o logout na auditoria antes de terminar a sessão.
-                                    Firebase.auth.currentUser?.uid?.let { uid ->
-                                        withTimeoutOrNull(3000) {
-                                            AuditoriaRepository(FirebaseFirestore.getInstance())
-                                                .registar(uid, "logout", "users", uid)
-                                        }
-                                    }
-                                    Firebase.auth.signOut()
-                                    rotaComVoltar = null
-                                    pagerState.scrollToPage(0)
-                                    pt.upcacare.app.widget.WidgetTomas.limpar(this@MainActivity)
-                                    navController.navigate(Screen.Login.route) {
-                                        popUpTo(0) { inclusive = true }
-                                    }
-                                }
                             }
                             HorizontalPager(
                                 state = pagerState,
@@ -473,23 +482,14 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         composable("mais") {
-                            title = "Mais"
-                            isBaseScreen = false
-                            topBarActions = {}
                             Mais(protecao) { navController.navigate(it) }
                         }
                         ferramentas.forEach { ferramenta ->
                             composable("mais/" + ferramenta.rota) {
-                                title = ferramenta.titulo
-                                isBaseScreen = false
-                                topBarActions = {}
                                 ferramenta.conteudo()
                             }
                         }
                         composable(route = Screen.Assistente.route) {
-                            title = "Assistente virtual"
-                            isBaseScreen = false
-                            topBarActions = {}
                             AssistenteView(
                                 onAtalho = { atalho ->
                                     when (atalho) {
@@ -512,27 +512,15 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         composable(route = Screen.Calendario.route) {
-                            isBaseScreen = true
-                            title = "Calendário"
-                            topBarActions = {}
                             CalendarioView()
                         }
                         composable(route = Screen.Exames.route) {
-                            isBaseScreen = rotaComVoltar != Screen.Exames.route
-                            title = "Exames"
-                            topBarActions = {}
                             ExamesView()
                         }
                         composable(route = Screen.Medicamentos.route) {
-                            isBaseScreen = rotaComVoltar != Screen.Medicamentos.route
-                            title = "Medicamentos"
-                            topBarActions = {}
                             MedicamentosView(onAdicionar = { navController.navigate(Screen.AdicionarMedicamento.route) })
                         }
                         composable(route = Screen.AdicionarMedicamento.route) {
-                            isBaseScreen = false
-                            title = "Adicionar medicamento"
-                            topBarActions = {}
                             AdicionarMedicamentoView(
                                 onGuardado = {
                                     AtualizarTomasWorker.agendar(this@MainActivity)
@@ -541,48 +529,17 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         composable(route = Screen.Alertas.route) {
-                            isBaseScreen = false
-                            title = "Alertas e lembretes"
-                            topBarActions = {}
                             AlertasView()
                         }
                         composable(route = Screen.Profile.route) {
-                            isBaseScreen = true
-                            title = "O meu perfil"
-                            topBarActions = {}
-                            val scope = rememberCoroutineScope()
-                            ProfileView(
-                                onLogout = {
-                                    scope.launch {
-                                        // RF03 – regista o logout na auditoria antes de terminar a sessão.
-                                        Firebase.auth.currentUser?.uid?.let { uid ->
-                                            withTimeoutOrNull(3000) {
-                                                AuditoriaRepository(FirebaseFirestore.getInstance())
-                                                    .registar(uid, "logout", "users", uid)
-                                            }
-                                        }
-                                        Firebase.auth.signOut()
-                                        rotaComVoltar = null
-                                        pt.upcacare.app.widget.WidgetTomas.limpar(this@MainActivity)
-                                        navController.navigate(Screen.Login.route) {
-                                            popUpTo(0) { inclusive = true }
-                                        }
-                                    }
-                                }
-                            )
+                            ProfileView(onLogout = realizarLogout)
                         }
                         composable(route = Screen.Login.route) {
-                            isBaseScreen = true
-                            title = "Login"
-                            topBarActions = {}
                             LoginView(
                                 navController = navController
                             )
                         }
                         composable(route = Screen.Register.route) {
-                            isBaseScreen = false
-                            title = "Registo"
-                            topBarActions = {}
                             RegisterView(
                                 navController = navController
                             )

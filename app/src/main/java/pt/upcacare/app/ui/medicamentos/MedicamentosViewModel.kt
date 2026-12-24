@@ -25,7 +25,7 @@ class MedicamentosViewModel @Inject constructor(
     private val repositorio: MedicamentosRepository,
     private val infomedSugestoes: InfomedSugestoes,
     private val auth: FirebaseAuth,
-    @ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context
 ) : ViewModel() {
     private val utenteId = auth.currentUser?.uid
     val temSessao = utenteId != null

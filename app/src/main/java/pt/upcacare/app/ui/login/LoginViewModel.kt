@@ -44,7 +44,7 @@ class LoginViewModel @Inject constructor(
             return
         }
 
-        loginRepository.login(_uiState.value.email.trim(), _uiState.value.password.trim()).onEach { result ->
+        loginRepository.login(_uiState.value.email.trim(), _uiState.value.password).onEach { result ->
             when (result) {
                 is ResultWrapper.Loading -> {
                     _uiState.value = _uiState.value.copy(isLoading = true, error = null)

@@ -82,6 +82,7 @@ fun ExamesView(
     val viewModel: ExamesViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsState()
     var showForm by remember { mutableStateOf(false) }
+    var exameParaRemover by remember { mutableStateOf<Exame?>(null) }
     val formato = remember { SimpleDateFormat("dd/MM/yyyy 'às' HH:mm", Locale.getDefault()) }
 
     Box(
@@ -117,7 +118,7 @@ fun ExamesView(
                             viewModel.iniciarEdicao(exame)
                             showForm = true
                         },
-                        onRemover = { viewModel.removerExame(exame.id) }
+                        onRemover = { exameParaRemover = exame }
                     )
                 }
             }
@@ -144,6 +145,32 @@ fun ExamesView(
             uiState = uiState,
             viewModel = viewModel,
             onClose = { showForm = false }
+        )
+    }
+
+    exameParaRemover?.let { exame ->
+        AlertDialog(
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            onDismissRequest = { exameParaRemover = null },
+            title = { Text("Remover exame", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Text("Tem a certeza que pretende remover o exame \"${exame.nome ?: "Exame"}\"? Os avisos agendados também serão cancelados.")
+            },
+            confirmButton = {
+                UpcaPrimaryButton(
+                    containerColor = UpcaError,
+                    onClick = {
+                        viewModel.removerExame(exame.id)
+                        exameParaRemover = null
+                    }
+                ) { Text("Remover") }
+            },
+            dismissButton = {
+                TextButton(onClick = { exameParaRemover = null }) {
+                    Text("Cancelar", color = UpcaMuted)
+                }
+            }
         )
     }
 }

@@ -104,11 +104,14 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
     suspend fun marcarTodasComoLidas(uid: String) {
         val naoLidas = utente(uid).collection("notificacoes").whereEqualTo("estado", "nao_lida").get().await()
         if (naoLidas.isEmpty) return
-        val batch = db.batch()
-        naoLidas.documents.forEach {
-            batch.update(it.reference, "estado", "lida", "dataLeitura", FieldValue.serverTimestamp())
+        // O Firestore limita cada WriteBatch a 500 operações.
+        naoLidas.documents.chunked(450).forEach { lote ->
+            val batch = db.batch()
+            lote.forEach {
+                batch.update(it.reference, "estado", "lida", "dataLeitura", FieldValue.serverTimestamp())
+            }
+            batch.commit().await()
         }
-        batch.commit().await()
     }
 
     /**

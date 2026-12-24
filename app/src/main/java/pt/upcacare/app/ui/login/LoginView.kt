@@ -249,7 +249,7 @@ private fun AuthContent(
                         ) { isRegister ->
                             Column {
                                 Text(
-                                    if (isRegister) "Criar conta na UPCARE" else "Bem-vindo à UPCARE",
+                                    if (isRegister) "Criar conta na UpcaCare" else "Bem-vindo à UpcaCare",
                                     style = authTextStyle(21, AuthTitleColor, FontWeight.Bold)
                                 )
                                 Spacer(Modifier.height(6.dp))
