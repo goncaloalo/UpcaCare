@@ -114,6 +114,20 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
         }
     }
 
+    suspend fun apagar(uid: String, id: String) {
+        utente(uid).collection("notificacoes").document(id).delete().await()
+    }
+
+    suspend fun apagarTodas(uid: String) {
+        val todas = utente(uid).collection("notificacoes").get().await()
+        if (todas.isEmpty) return
+        todas.documents.chunked(450).forEach { lote ->
+            val batch = db.batch()
+            lote.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+        }
+    }
+
     /**
      * Chamado periodicamente pelo NotificacoesWorker. Procura tomas que chegaram à hora (RF19),
      * tomas por confirmar passado algum tempo (RF20) e exames com lembrete nas próximas 24 horas (RF21).

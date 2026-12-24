@@ -34,6 +34,14 @@ class AlertasViewModel @Inject constructor(
         repositorio.marcarTodasComoLidas(sessaoAtual())
     }
 
+    suspend fun apagar(id: String) {
+        repositorio.apagar(sessaoAtual(), id)
+    }
+
+    suspend fun apagarTodas() {
+        repositorio.apagarTodas(sessaoAtual())
+    }
+
     private fun sessaoAtual(): String {
         check(utenteId != null && auth.currentUser?.uid == utenteId)
         return utenteId
