@@ -516,20 +516,41 @@ class MainActivity : ComponentActivity() {
                             AssistenteView(
                                 onAtalho = { atalho ->
                                     when (atalho) {
+                                        AtalhoAssistente.HOME -> {
+                                            rotaComVoltar = null
+                                            if (!navController.popBackStack(Screen.Home.route, false)) {
+                                                navController.navigate(Screen.Home.route) { launchSingleTop = true }
+                                            }
+                                            uiScope.launch { pagerState.scrollToPage(0) }
+                                        }
                                         AtalhoAssistente.MEDICAMENTOS -> {
                                             rotaComVoltar = Screen.Medicamentos.route
                                             AtualizarTomasWorker.agendar(this@MainActivity)
                                             navController.navigate(Screen.Medicamentos.route)
                                         }
+                                        AtalhoAssistente.ADICIONAR_MEDICAMENTO ->
+                                            navController.navigate(Screen.AdicionarMedicamento.route)
                                         AtalhoAssistente.EXAMES -> {
                                             rotaComVoltar = Screen.Exames.route
                                             navController.navigate(Screen.Exames.route)
                                         }
                                         AtalhoAssistente.CALENDARIO -> navController.navigate(Screen.Calendario.route)
+                                        AtalhoAssistente.PERFIL -> navController.navigate(Screen.Profile.route)
                                         AtalhoAssistente.ALERTAS -> navController.navigate(Screen.Alertas.route)
                                         AtalhoAssistente.STOCK -> navController.navigate("mais/stock")
                                         AtalhoAssistente.RECEITAS -> navController.navigate("mais/receitas")
                                         AtalhoAssistente.ESTATISTICAS -> navController.navigate("mais/adesao")
+                                        AtalhoAssistente.HISTORICO -> navController.navigate("mais/historico")
+                                        AtalhoAssistente.SINAIS_VITAIS -> navController.navigate("mais/sinais")
+                                        AtalhoAssistente.RELATORIO -> navController.navigate("mais/relatorio")
+                                        AtalhoAssistente.PASSOS -> navController.navigate("mais/saude")
+                                        AtalhoAssistente.CARTAO_EMERGENCIA -> navController.navigate("mais/cartao")
+                                        AtalhoAssistente.COFRE -> navController.navigate("mais/cofre")
+                                        AtalhoAssistente.FOTOS -> navController.navigate("mais/fotos")
+                                        AtalhoAssistente.FARMACIAS -> navController.navigate("mais/farmacias")
+                                        AtalhoAssistente.DIGITALIZAR ->
+                                            navController.navigate(Screen.DigitalizarDocumento.route)
+                                        AtalhoAssistente.MAIS -> navController.navigate("mais")
                                     }
                                 }
                             )

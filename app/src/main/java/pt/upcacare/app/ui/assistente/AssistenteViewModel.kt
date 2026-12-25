@@ -7,19 +7,22 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
-import java.util.concurrent.TimeUnit
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import pt.upcacare.app.repositories.ExameRepository
@@ -29,6 +32,7 @@ import pt.upcacare.app.ui.sinais.SinaisVitaisRepository
 import pt.upcacare.app.ui.stock.ReceitasRepository
 import pt.upcacare.app.ui.stock.StockRepository
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 data class MensagemAssistente(
@@ -36,7 +40,8 @@ data class MensagemAssistente(
     val doUtilizador: Boolean,
     val texto: String,
     val atalho: AtalhoAssistente? = null,
-    val geradaPorIa: Boolean = false
+    val geradaPorIa: Boolean = false,
+    val acoesExecutadas: List<ResultadoAcaoAssistente> = emptyList()
 )
 
 @HiltViewModel
@@ -47,6 +52,7 @@ class AssistenteViewModel @Inject constructor(
     stockRepository: StockRepository,
     receitasRepository: ReceitasRepository,
     sinaisVitaisRepository: SinaisVitaisRepository,
+    private val acoesExecutor: AssistenteAcoesExecutor,
     db: FirebaseFirestore,
     auth: FirebaseAuth
 ) : ViewModel() {
@@ -99,15 +105,20 @@ class AssistenteViewModel @Inject constructor(
         base.copy(nome = nome)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, DadosAssistente())
 
-    private val _mensagens = MutableStateFlow(
-        listOf(MensagemAssistente(doUtilizador = false, texto = mensagemBoasVindas(null)))
-    )
-    val mensagens: StateFlow<List<MensagemAssistente>> = _mensagens.asStateFlow()
+    val mensagens: StateFlow<List<MensagemAssistente>> = HistoricoAssistenteStore.mensagens
 
     private val _aResponder = MutableStateFlow(false)
     val aResponder: StateFlow<Boolean> = _aResponder.asStateFlow()
 
-    private var ultimaInteracaoIaId: String? = null
+    private val _eventosNavegacao = MutableSharedFlow<AtalhoAssistente>(extraBufferCapacity = 2)
+    val eventosNavegacao: SharedFlow<AtalhoAssistente> = _eventosNavegacao.asSharedFlow()
+
+    init {
+        HistoricoAssistenteStore.garantirSessao(uid, dados.value.nome)
+        nomeFlow
+            .onEach { nome -> HistoricoAssistenteStore.atualizarBoasVindasSeInicial(uid, nome) }
+            .launchIn(viewModelScope)
+    }
 
     fun enviar(perguntaRaw: String, usarAtalhoLocal: Boolean = false) {
         val pergunta = perguntaRaw.trim()
@@ -124,17 +135,28 @@ class AssistenteViewModel @Inject constructor(
             dadosAtuais.erro == null
 
         if (!usarIa) {
-            _mensagens.update { lista ->
-                lista +
-                    MensagemAssistente(doUtilizador = true, texto = pergunta) +
-                    MensagemAssistente(doUtilizador = false, texto = respostaLocal.texto, atalho = respostaLocal.atalho)
-            }
+            HistoricoAssistenteStore.acrescentar(
+                uid,
+                MensagemAssistente(doUtilizador = true, texto = pergunta),
+                MensagemAssistente(doUtilizador = false, texto = respostaLocal.texto, atalho = respostaLocal.atalho)
+            )
             return
         }
 
-        _mensagens.update { lista ->
-            lista + MensagemAssistente(doUtilizador = true, texto = pergunta)
-        }
+        val historicoRecente = mensagens.value
+            .drop(1) // ignora a mensagem fixa de boas-vindas
+            .takeLast(10)
+            .map { msg ->
+                mapOf(
+                    "autor" to if (msg.doUtilizador) "utilizador" else "assistente",
+                    "texto" to msg.texto.take(450)
+                )
+            }
+
+        HistoricoAssistenteStore.acrescentar(
+            uid,
+            MensagemAssistente(doUtilizador = true, texto = pergunta)
+        )
         _aResponder.value = true
 
         viewModelScope.launch {
@@ -142,30 +164,40 @@ class AssistenteViewModel @Inject constructor(
                 val payload = buildMap<String, Any> {
                     put("pergunta", pergunta)
                     put("contexto", construirContextoAssistente(dadosAtuais))
-                    ultimaInteracaoIaId?.let { put("previousInteractionId", it) }
+                    if (historicoRecente.isNotEmpty()) {
+                        put("historico", historicoRecente)
+                    }
                 }
                 val callable = FirebaseFunctions.getInstance("europe-west1")
                     .getHttpsCallable("perguntarAssistente")
-                callable.setTimeout(25, TimeUnit.SECONDS)
+                callable.setTimeout(45, TimeUnit.SECONDS)
                 val resultado = callable.call(payload).await()
 
                 val mapa = resultado.getData() as? Map<*, *>
                 val textoIa = (mapa?.get("resposta") as? String)?.trim()?.takeIf { it.isNotBlank() }
                     ?: throw IllegalStateException("Resposta vazia")
                 val atalhoIa = atalhoDeNome(mapa["atalho"] as? String)
-                val interacaoId = (mapa["interactionId"] as? String)?.trim()?.takeIf { it.isNotBlank() }
-                if (interacaoId != null) {
-                    ultimaInteracaoIaId = interacaoId
-                }
+                val acoes = extrairAcoesAssistente(mapa["acoes"])
 
-                _mensagens.update { lista ->
-                    lista + MensagemAssistente(
+                val resultadosAcoes = if (acoes.isNotEmpty()) {
+                    acoes.map { acao -> acoesExecutor.executar(uid, acao, dados.value) }
+                } else {
+                    emptyList()
+                }
+                val ecraParaAbrir = resultadosAcoes.firstNotNullOfOrNull { it.abrirEcra }
+
+                HistoricoAssistenteStore.acrescentar(
+                    uid,
+                    MensagemAssistente(
                         doUtilizador = false,
                         texto = textoIa,
-                        atalho = atalhoIa,
-                        geradaPorIa = true
+                        atalho = atalhoIa ?: ecraParaAbrir,
+                        geradaPorIa = true,
+                        acoesExecutadas = resultadosAcoes
                     )
-                }
+                )
+
+                ecraParaAbrir?.let { _eventosNavegacao.tryEmit(it) }
             } catch (cancelamento: CancellationException) {
                 throw cancelamento
             } catch (erro: Exception) {
@@ -173,20 +205,24 @@ class AssistenteViewModel @Inject constructor(
                 val mensagemErro = (erro as? FirebaseFunctionsException)?.let { fe ->
                     when (fe.code) {
                         FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED ->
-                            fe.message ?: "Limite de perguntas atingido. Tente novamente mais tarde."
-                        FirebaseFunctionsException.Code.UNAVAILABLE,
+                            fe.message?.takeIf { it.isNotBlank() }
+                                ?: "Limite temporário de perguntas atingido. Tente novamente dentro de 1 minuto."
                         FirebaseFunctionsException.Code.DEADLINE_EXCEEDED ->
-                            "O assistente inteligente demorou demasiado a responder. Tente novamente ou use uma das sugestões abaixo."
+                            "O assistente demorou demasiado a responder. Tente novamente dentro de instantes."
+                        FirebaseFunctionsException.Code.UNAVAILABLE ->
+                            fe.message?.takeIf { it.isNotBlank() && !it.equals("UNAVAILABLE", ignoreCase = true) }
+                                ?: "Não foi possível contactar a IA neste momento. Tente novamente dentro de segundos."
                         else -> null
                     }
                 }
-                _mensagens.update { lista ->
-                    lista + MensagemAssistente(
+                HistoricoAssistenteStore.acrescentar(
+                    uid,
+                    MensagemAssistente(
                         doUtilizador = false,
                         texto = mensagemErro ?: respostaLocal.texto,
                         atalho = if (mensagemErro != null) null else respostaLocal.atalho
                     )
-                }
+                )
             } finally {
                 _aResponder.value = false
             }
@@ -194,10 +230,7 @@ class AssistenteViewModel @Inject constructor(
     }
 
     fun limpar() {
-        ultimaInteracaoIaId = null
         _aResponder.value = false
-        _mensagens.value = listOf(
-            MensagemAssistente(doUtilizador = false, texto = mensagemBoasVindas(dados.value.nome))
-        )
+        HistoricoAssistenteStore.limparPara(uid, dados.value.nome)
     }
 }
