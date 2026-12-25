@@ -71,12 +71,16 @@ import pt.upcacare.app.models.Exame
 import pt.upcacare.app.models.OPCOES_LEMBRETE_EXAME
 import pt.upcacare.app.models.minutosDosAvisos
 import pt.upcacare.app.models.rotuloAntecedencia
+import pt.upcacare.app.ui.components.SpeakerIcon
+import pt.upcacare.app.ui.components.StopAudioIcon
 import pt.upcacare.app.ui.components.UpcaCard
 import pt.upcacare.app.ui.components.UpcaControlShape
 import pt.upcacare.app.ui.components.UpcaIconBadge
 import pt.upcacare.app.ui.components.UpcaPrimaryButton
 import pt.upcacare.app.ui.components.UpcaSecondaryButton
 import pt.upcacare.app.ui.components.UpcaStatusBadge
+import pt.upcacare.app.ui.components.VozHelper
+import pt.upcacare.app.ui.components.rememberVozHelper
 import pt.upcacare.app.ui.components.upcaSwitchColors
 import pt.upcacare.app.ui.components.upcaTextFieldColors
 import pt.upcacare.app.ui.theme.UpcaBackground
@@ -126,6 +130,7 @@ fun ExamesView(
     var showForm by remember { mutableStateOf(false) }
     var exameParaRemover by remember { mutableStateOf<Exame?>(null) }
     val formato = remember { SimpleDateFormat("dd/MM/yyyy 'às' HH:mm", Locale.getDefault()) }
+    val vozHelper = rememberVozHelper()
 
     Box(
         modifier = modifier
@@ -189,6 +194,7 @@ fun ExamesView(
                     ExameCard(
                         exame = exame,
                         formato = formato,
+                        vozHelper = vozHelper,
                         aSimplificar = uiState.simplificandoId == exame.id,
                         onSimplificar = { viewModel.simplificarPreparacao(exame) },
                         onEditar = {
@@ -266,6 +272,7 @@ fun ExamesView(
 private fun ExameCard(
     exame: Exame,
     formato: SimpleDateFormat,
+    vozHelper: VozHelper,
     aSimplificar: Boolean,
     onSimplificar: () -> Unit,
     onEditar: () -> Unit,
@@ -358,6 +365,33 @@ private fun ExameCard(
                         }
                     } else {
                         Text(exame.preparacao.orEmpty(), style = MaterialTheme.typography.bodySmall, color = UpcaMuted)
+                    }
+                    if (vozHelper.disponivel) {
+                        val vozId = "exame_${exame.id ?: exame.hashCode()}"
+                        val textoPreparacao = if (simplificada != null && !mostrarOriginal) {
+                            simplificada
+                        } else {
+                            exame.preparacao.orEmpty()
+                        }
+                        val aOuvir = vozHelper.aFalarId == vozId
+                        TextButton(
+                            onClick = { vozHelper.alternar(vozId, textoPreparacao) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (aOuvir) StopAudioIcon else SpeakerIcon,
+                                contentDescription = if (aOuvir) "Parar leitura da preparação" else "Ouvir preparação",
+                                tint = UpcaBlue,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (aOuvir) "Parar" else "Ouvir",
+                                color = UpcaBlue,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }

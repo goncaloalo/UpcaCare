@@ -23,6 +23,8 @@ object SessaoHelper {
         auth.signOut()
         AlarmesTomas.cancelarTodos(app)
         WidgetTomas.limpar(app)
+        runCatching { File(app.cacheDir, "relatorios").deleteRecursively() }
+        runCatching { File(app.cacheDir, "camara").deleteRecursively() }
     }
 
     fun limparDadosLocaisConta(context: Context, uid: String) {
@@ -33,6 +35,8 @@ object SessaoHelper {
 
         runCatching { File(app.noBackupFilesDir, "fotos_medicamentos/$hash").deleteRecursively() }
         runCatching { File(app.noBackupFilesDir, "cofre/$hash").deleteRecursively() }
+        runCatching { File(app.cacheDir, "relatorios").deleteRecursively() }
+        runCatching { File(app.cacheDir, "camara").deleteRecursively() }
         runCatching {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             val alias = "upcacare.cofre.v1.$hash"
@@ -44,6 +48,7 @@ object SessaoHelper {
             app.getSharedPreferences("preferencias_notificacoes", Context.MODE_PRIVATE).edit()
                 .remove("notificacoes_ativas_$uid")
                 .remove("sobreposicao_alarme_$uid")
+                .remove("falar_alarme_$uid")
                 .apply()
         }
         runCatching {

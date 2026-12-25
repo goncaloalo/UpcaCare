@@ -119,6 +119,19 @@ object NotificacoesHelper {
             .apply()
     }
 
+    private fun chaveFalarAlarme(uid: String) = "falar_alarme_$uid"
+
+    fun falarAlarmeAtivo(context: Context, uid: String): Boolean =
+        context.getSharedPreferences(PREFS_NOTIFICACOES, Context.MODE_PRIVATE)
+            .getBoolean(chaveFalarAlarme(uid), false)
+
+    fun definirFalarAlarmeAtivo(context: Context, uid: String, ativo: Boolean) {
+        context.getSharedPreferences(PREFS_NOTIFICACOES, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(chaveFalarAlarme(uid), ativo)
+            .apply()
+    }
+
     fun podeUsarEcraInteiro(context: Context): Boolean =
         Build.VERSION.SDK_INT < 34 ||
                 context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()

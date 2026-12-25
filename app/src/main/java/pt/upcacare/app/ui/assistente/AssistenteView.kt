@@ -1,9 +1,15 @@
 package pt.upcacare.app.ui.assistente
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -65,7 +71,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.delay
+import pt.upcacare.app.ui.components.MicIcon
+import pt.upcacare.app.ui.components.SpeakerIcon
+import pt.upcacare.app.ui.components.StopAudioIcon
 import pt.upcacare.app.ui.components.UpcaControlShape
+import pt.upcacare.app.ui.components.VozHelper
+import pt.upcacare.app.ui.components.rememberVozHelper
 import pt.upcacare.app.ui.components.upcaTextFieldColors
 import pt.upcacare.app.ui.theme.UpcaBackground
 import pt.upcacare.app.ui.theme.UpcaBlue
@@ -87,6 +98,32 @@ fun AssistenteView(
     val aResponder by viewModel.aResponder.collectAsState()
     val listState = rememberLazyListState()
     var pergunta by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    val vozHelper = rememberVozHelper()
+    val microfoneDisponivel = remember(context) {
+        try {
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(context.packageManager) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+    val ditadoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val textoReconhecido = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull { !it.isNullOrBlank() }
+                ?.trim()
+            if (!textoReconhecido.isNullOrEmpty()) {
+                pergunta = if (pergunta.isBlank()) {
+                    textoReconhecido.take(300)
+                } else {
+                    "${pergunta.trimEnd()} $textoReconhecido".take(300)
+                }
+            }
+        }
+    }
 
     LaunchedEffect(mensagens.size, aResponder) {
         val total = mensagens.size + if (aResponder) 1 else 0
@@ -140,7 +177,7 @@ fun AssistenteView(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(mensagens, key = { it.id }) { mensagem ->
-                BolhaMensagem(mensagem = mensagem, onAtalho = onAtalho)
+                BolhaMensagem(mensagem = mensagem, onAtalho = onAtalho, vozHelper = vozHelper)
             }
             if (aResponder) {
                 item(key = "a_responder") {
@@ -197,6 +234,40 @@ fun AssistenteView(
                 keyboardActions = KeyboardActions(onSend = { enviar() }),
                 modifier = Modifier.weight(1f)
             )
+            if (microfoneDisponivel) {
+                IconButton(
+                    onClick = {
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(
+                                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                            )
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-PT")
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale a sua pergunta")
+                        }
+                        try {
+                            ditadoLauncher.launch(intent)
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(
+                                context,
+                                "Reconhecimento de voz indisponível neste dispositivo.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    enabled = !aResponder,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(UpcaBlueSoft, UpcaControlShape)
+                ) {
+                    Icon(
+                        imageVector = MicIcon,
+                        contentDescription = "Ditar pergunta por voz",
+                        tint = UpcaBlue,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
             val podeEnviar = pergunta.isNotBlank() && !aResponder
             IconButton(
                 onClick = enviar,
@@ -220,9 +291,10 @@ fun AssistenteView(
 }
 
 @Composable
-private fun BolhaMensagem(
+internal fun BolhaMensagem(
     mensagem: MensagemAssistente,
-    onAtalho: (AtalhoAssistente) -> Unit
+    onAtalho: (AtalhoAssistente) -> Unit,
+    vozHelper: VozHelper? = null
 ) {
     val context = LocalContext.current
     var copiado by remember(mensagem.id) { mutableStateOf(false) }
@@ -356,6 +428,30 @@ private fun BolhaMensagem(
                         fontWeight = FontWeight.Medium,
                         color = UpcaMuted
                     )
+                }
+                if (vozHelper != null && vozHelper.disponivel) {
+                    val aFalar = vozHelper.aFalarId == mensagem.id
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { vozHelper.alternar(mensagem.id, mensagem.texto) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (aFalar) StopAudioIcon else SpeakerIcon,
+                            contentDescription = if (aFalar) "Parar leitura" else "Ouvir mensagem",
+                            tint = if (aFalar) UpcaBlue else UpcaMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = if (aFalar) "Parar" else "Ouvir",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (aFalar) UpcaBlue else UpcaMuted
+                        )
+                    }
                 }
             }
         }

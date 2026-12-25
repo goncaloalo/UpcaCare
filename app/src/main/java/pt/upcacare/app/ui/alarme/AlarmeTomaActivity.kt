@@ -4,6 +4,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.tts.TextToSpeech
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -33,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -79,6 +83,11 @@ class AlarmeTomaActivity : ComponentActivity() {
     private var nome by mutableStateOf("")
     private var hora by mutableStateOf(0L)
     private var abrirAdiar by mutableStateOf(false)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var ttsAlarme: TextToSpeech? = null
+
+    @Volatile
+    private var libertado = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,6 +102,85 @@ class AlarmeTomaActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 var aProcessar by remember { mutableStateOf(false) }
                 var erro by remember { mutableStateOf<String?>(null) }
+
+                LaunchedEffect(tomaId, nome) {
+                    pararLibertarTts()
+                    val utente = uid
+                    val nomeMed = nome.trim()
+                    val idAtual = tomaId
+                    if (!libertado &&
+                        !utente.isNullOrBlank() &&
+                        nomeMed.isNotEmpty() &&
+                        NotificacoesHelper.falarAlarmeAtivo(applicationContext, utente)
+                    ) {
+                        try {
+                            var motor: TextToSpeech? = null
+                            motor = TextToSpeech(applicationContext) { status ->
+                                mainHandler.post {
+                                    if (libertado || isDestroyed || isFinishing || tomaId != idAtual) {
+                                        try {
+                                            motor?.stop()
+                                            motor?.shutdown()
+                                        } catch (_: Exception) {
+                                        }
+                                        if (ttsAlarme === motor) ttsAlarme = null
+                                        return@post
+                                    }
+                                    val instancia = motor
+                                    if (status == TextToSpeech.SUCCESS && instancia != null) {
+                                        val ptPt = Locale.forLanguageTag("pt-PT")
+                                        val resPtPt = instancia.isLanguageAvailable(ptPt)
+                                        val idioma = when {
+                                            resPtPt != TextToSpeech.LANG_MISSING_DATA &&
+                                                resPtPt != TextToSpeech.LANG_NOT_SUPPORTED -> ptPt
+                                            else -> {
+                                                val pt = Locale.forLanguageTag("pt")
+                                                val resPt = instancia.isLanguageAvailable(pt)
+                                                if (resPt != TextToSpeech.LANG_MISSING_DATA &&
+                                                    resPt != TextToSpeech.LANG_NOT_SUPPORTED
+                                                ) pt else null
+                                            }
+                                        }
+                                        if (idioma != null) {
+                                            instancia.language = idioma
+                                            instancia.setSpeechRate(0.95f)
+                                            instancia.speak(
+                                                "Está na hora de tomar $nomeMed",
+                                                TextToSpeech.QUEUE_FLUSH,
+                                                null,
+                                                idAtual ?: "alarme_toma"
+                                            )
+                                        } else {
+                                            try {
+                                                instancia.shutdown()
+                                            } catch (_: Exception) {
+                                            }
+                                            if (ttsAlarme === instancia) ttsAlarme = null
+                                        }
+                                    } else {
+                                        try {
+                                            instancia?.shutdown()
+                                        } catch (_: Exception) {
+                                        }
+                                        if (ttsAlarme === instancia) ttsAlarme = null
+                                    }
+                                }
+                            }
+                            if (libertado || isDestroyed || isFinishing) {
+                                try {
+                                    motor.stop()
+                                    motor.shutdown()
+                                } catch (_: Exception) {
+                                }
+                            } else {
+                                ttsAlarme = motor
+                            }
+                        } catch (_: Exception) {
+                            ttsAlarme = null
+                        }
+                    }
+                }
+
                 val fotoEmbalagem by produceState<Bitmap?>(null, uid, medicamentoId) {
                     val utente = uid
                     val medId = medicamentoId
@@ -115,6 +203,7 @@ class AlarmeTomaActivity : ComponentActivity() {
                     if (aProcessar) return
                     val id = tomaId ?: return
                     val utente = uid ?: return
+                    pararLibertarTts()
                     aProcessar = true
                     erro = null
                     scope.launch {
@@ -153,6 +242,22 @@ class AlarmeTomaActivity : ComponentActivity() {
         setIntent(intent)
         ler(intent)
         if (uid == null || uid != FirebaseAuth.getInstance().currentUser?.uid) finishAndRemoveTask()
+    }
+
+    override fun onDestroy() {
+        libertado = true
+        pararLibertarTts()
+        super.onDestroy()
+    }
+
+    private fun pararLibertarTts() {
+        mainHandler.removeCallbacksAndMessages(null)
+        try {
+            ttsAlarme?.stop()
+            ttsAlarme?.shutdown()
+        } catch (_: Exception) {
+        }
+        ttsAlarme = null
     }
 
     private fun ler(intent: Intent) {
