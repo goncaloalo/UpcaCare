@@ -35,7 +35,9 @@ import pt.upcacare.app.ui.assistente.BolhaMensagem
 import pt.upcacare.app.ui.assistente.MensagemAssistente
 import pt.upcacare.app.ui.login.AuthContent
 import pt.upcacare.app.ui.login.LoginViewState
+import pt.upcacare.app.ui.medicamentos.EstadoAgendaMedicamento
 import pt.upcacare.app.ui.medicamentos.MedicamentosListaConteudo
+import pt.upcacare.app.ui.medicamentos.SeletorAgendaMedicamento
 import pt.upcacare.app.ui.register.RegisterViewState
 import pt.upcacare.app.ui.saude.DiaPassos
 import pt.upcacare.app.ui.saude.PeriodoDiaPassos
@@ -360,5 +362,44 @@ class UpcaCareUiTest {
         composeRule.onNodeWithText("Adicionar widget ao ecrã principal").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Alterar objetivo diário").performScrollTo().performClick()
         assertTrue(clicouMeta)
+    }
+
+    @Test
+    fun seletorAgendaMedicamento_alternaIntervaloESemanaComHorasPorDia() {
+        composeRule.setContent {
+            var agenda by remember { mutableStateOf(EstadoAgendaMedicamento()) }
+            UpcaCareTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    SeletorAgendaMedicamento(
+                        estado = agenda,
+                        onEstadoChange = { agenda = it },
+                        dataInicioMillis = 1_766_620_800_000L,
+                        dataFimMillis = null
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Quando tomar").assertIsDisplayed()
+        composeRule.onNodeWithText("2x").performClick()
+        composeRule.onNodeWithText("Resumo: 2x por dia").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("Intervalo").performScrollTo().performClick()
+        composeRule.onNodeWithText("Repetir a cada").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Aumentar intervalo").performClick()
+        composeRule.onNodeWithContentDescription("Aumentar intervalo").performClick()
+        composeRule.onNodeWithText("4 dias").assertIsDisplayed()
+        composeRule.onNodeWithText("Resumo: A cada 4 dias (2x)").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("Semana").performScrollTo().performClick()
+        composeRule.onNodeWithText("Horas diferentes por dia").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Adicionar horário em Seg").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Adicionar horário em Qua").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Adicionar horário em Sex").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("SOS").performScrollTo().performClick()
+        composeRule.onNodeWithText("Toma apenas quando necessário (SOS). Não cria alarmes fixos — pode registar cada toma manualmente quando precisar.")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }

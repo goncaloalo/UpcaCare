@@ -186,4 +186,54 @@ class MedicamentosRepositoryTest {
         assertEquals(padrao, explicito)
         assertEquals(8, padrao.size)
     }
+
+    @Test
+    fun geraTomasComHorariosDiferentesPorDiaDaSemana() {
+        // 2026-12-07 é Segunda (1), 09 Quarta (3), 11 Sexta (5), 13 Domingo (7)
+        val inicio = dataLocal(2026, Calendar.DECEMBER, 7)
+        val fim = dataLocal(2026, Calendar.DECEMBER, 13)
+
+        val tomas = gerarDatasDasTomas(
+            horarios = listOf("08:00"),
+            dataInicio = inicio,
+            dataFim = fim,
+            agoraMillis = inicio.time,
+            horariosPorDia = mapOf(
+                1 to listOf("08:00"),
+                3 to listOf("10:30", "20:00"),
+                5 to listOf("19:15")
+            )
+        )
+
+        assertEquals(
+            listOf(
+                dataLocal(2026, Calendar.DECEMBER, 7, 8, 0),
+                dataLocal(2026, Calendar.DECEMBER, 9, 10, 30),
+                dataLocal(2026, Calendar.DECEMBER, 9, 20, 0),
+                dataLocal(2026, Calendar.DECEMBER, 11, 19, 15)
+            ),
+            tomas
+        )
+    }
+
+    @Test
+    fun lerHorariosPorDiaIgnoraChavesInvalidasEOrdena() {
+        val lido = lerHorariosPorDia(
+            mapOf(
+                "5" to listOf("20:00", "08:00", "08:00"),
+                "1" to listOf("09:00"),
+                "9" to listOf("10:00"),
+                "invalido" to listOf("10:00"),
+                "3" to emptyList<String>()
+            )
+        )
+
+        assertEquals(
+            mapOf(
+                1 to listOf("09:00"),
+                5 to listOf("08:00", "20:00")
+            ),
+            lido
+        )
+    }
 }
