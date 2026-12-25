@@ -1,10 +1,13 @@
 package pt.upcacare.app.ui.assistente
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
+import java.util.concurrent.TimeUnit
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -133,10 +136,10 @@ class AssistenteViewModel @Inject constructor(
                     put("contexto", construirContextoAssistente(dadosAtuais))
                     ultimaInteracaoIaId?.let { put("previousInteractionId", it) }
                 }
-                val resultado = FirebaseFunctions.getInstance("europe-west1")
+                val callable = FirebaseFunctions.getInstance("europe-west1")
                     .getHttpsCallable("perguntarAssistente")
-                    .call(payload)
-                    .await()
+                callable.setTimeout(25, TimeUnit.SECONDS)
+                val resultado = callable.call(payload).await()
 
                 val mapa = resultado.getData() as? Map<*, *>
                 val textoIa = (mapa?.get("resposta") as? String)?.trim()?.takeIf { it.isNotBlank() }
@@ -157,12 +160,23 @@ class AssistenteViewModel @Inject constructor(
                 }
             } catch (cancelamento: CancellationException) {
                 throw cancelamento
-            } catch (_: Exception) {
+            } catch (erro: Exception) {
+                Log.w("UpcaCare", "Falha ao chamar perguntarAssistente", erro)
+                val mensagemErro = (erro as? FirebaseFunctionsException)?.let { fe ->
+                    when (fe.code) {
+                        FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED ->
+                            fe.message ?: "Limite de perguntas atingido. Tente novamente mais tarde."
+                        FirebaseFunctionsException.Code.UNAVAILABLE,
+                        FirebaseFunctionsException.Code.DEADLINE_EXCEEDED ->
+                            "O assistente inteligente demorou demasiado a responder. Tente novamente ou use uma das sugestões abaixo."
+                        else -> null
+                    }
+                }
                 _mensagens.update { lista ->
                     lista + MensagemAssistente(
                         doUtilizador = false,
-                        texto = respostaLocal.texto,
-                        atalho = respostaLocal.atalho
+                        texto = mensagemErro ?: respostaLocal.texto,
+                        atalho = if (mensagemErro != null) null else respostaLocal.atalho
                     )
                 }
             } finally {

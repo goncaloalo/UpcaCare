@@ -14,9 +14,13 @@ const {
 const apiKey = defineSecret("MYHEALTHBOX_API_KEY");
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
 const GEMINI_MODEL = "gemini-helium";
+const GEMINI_REQUEST_OPTIONS = {
+  timeout_ms: 20_000,
+  retries: { strategy: "none" }
+};
 
 function criarClienteGemini() {
-  return new GoogleGenAI({ apiKey: geminiApiKey.value() });
+  return new GoogleGenAI({ apiKey: geminiApiKey.value().trim() });
 }
 
 // Cache limitada em memória para evitar chamadas repetidas em instâncias quentes.
@@ -121,7 +125,7 @@ exports.consultaMedicamentoEan = onCall({
 exports.simplificarPreparacaoExame = onCall({
   region: "europe-west1",
   secrets: [geminiApiKey],
-  timeoutSeconds: 30,
+  timeoutSeconds: 60,
   maxInstances: 2
 }, async request => {
   if (!request.auth) {
@@ -154,18 +158,24 @@ exports.simplificarPreparacaoExame = onCall({
   let texto;
   try {
     const client = criarClienteGemini();
-    const interaction = await client.interactions.create({
-      model: GEMINI_MODEL,
-      system_instruction: promptSistema,
-      input: promptUtilizador,
-      store: false,
-      generation_config: {
-        max_output_tokens: 400
-      }
-    });
+    const interaction = await client.interactions.create(
+      {
+        model: GEMINI_MODEL,
+        system_instruction: promptSistema,
+        input: promptUtilizador,
+        store: false,
+        automatic_continuation: false,
+        generation_config: {
+          thinking_level: "minimal",
+          max_output_tokens: 1024
+        }
+      },
+      GEMINI_REQUEST_OPTIONS
+    );
     texto = interaction.output_text?.trim();
   } catch (erro) {
     const status = statusDeErroGemini(erro);
+    console.error("simplificarPreparacaoExame Gemini error:", status, erro?.message || erro);
     if (status === 402 || status === 429) {
       throw new HttpsError("resource-exhausted", "Limite de simplificações atingido. Tente mais tarde.");
     }
@@ -183,7 +193,7 @@ exports.simplificarPreparacaoExame = onCall({
 exports.perguntarAssistente = onCall({
   region: "europe-west1",
   secrets: [geminiApiKey],
-  timeoutSeconds: 30,
+  timeoutSeconds: 60,
   maxInstances: 2
 }, async request => {
   if (!request.auth) {
@@ -212,32 +222,39 @@ exports.perguntarAssistente = onCall({
 
   const client = criarClienteGemini();
   const chamarGemini = previousId =>
-    client.interactions.create({
-      model: GEMINI_MODEL,
-      system_instruction: promptSistema,
-      input: entrada,
-      ...(previousId ? { previous_interaction_id: previousId } : {}),
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: SCHEMA_RESPOSTA_ASSISTENTE
+    client.interactions.create(
+      {
+        model: GEMINI_MODEL,
+        system_instruction: promptSistema,
+        input: entrada,
+        automatic_continuation: false,
+        ...(previousId ? { previous_interaction_id: previousId } : {}),
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: SCHEMA_RESPOSTA_ASSISTENTE
+        },
+        generation_config: {
+          thinking_level: "minimal",
+          max_output_tokens: 1024
+        }
       },
-      generation_config: {
-        max_output_tokens: 500
-      }
-    });
+      GEMINI_REQUEST_OPTIONS
+    );
 
   let interaction;
   try {
     interaction = await chamarGemini(validado.previousInteractionId);
   } catch (erro) {
     const status = statusDeErroGemini(erro);
+    console.error("perguntarAssistente Gemini error:", status, erro?.message || erro);
     // Se a interação anterior expirou ou já não existe, tenta uma nova conversa limpa.
     if (validado.previousInteractionId && (status === 400 || status === 404)) {
       try {
         interaction = await chamarGemini(null);
       } catch (erroRetry) {
         const statusRetry = statusDeErroGemini(erroRetry);
+        console.error("perguntarAssistente Gemini retry error:", statusRetry, erroRetry?.message || erroRetry);
         if (statusRetry === 402 || statusRetry === 429) {
           throw new HttpsError("resource-exhausted", "Limite de perguntas atingido. Tente mais tarde.");
         }
