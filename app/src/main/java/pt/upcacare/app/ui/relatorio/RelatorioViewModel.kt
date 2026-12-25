@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import pt.upcacare.app.ui.sinais.SinaisVitaisRepository
 
 internal data class EstadoRelatorio(
     val ocupado: Boolean = false,
@@ -30,7 +31,8 @@ internal data class EstadoRelatorio(
 @HiltViewModel
 class RelatorioViewModel @Inject constructor(
     private val auth: FirebaseAuth,
-    private val db: FirebaseFirestore
+    private val db: FirebaseFirestore,
+    private val sinaisVitaisRepository: SinaisVitaisRepository
 ) : ViewModel() {
     private val _estado = MutableStateFlow(EstadoRelatorio())
     internal val estado = _estado.asStateFlow()
@@ -97,6 +99,9 @@ class RelatorioViewModel @Inject constructor(
             val previstas = async { tomas.noPeriodo("dataHoraPrevista", periodo).get().await().documents }
             val realizadas = async { tomas.noPeriodo("dataHoraRealizada", periodo).get().await().documents }
             val exames = async { user.collection("exames").noPeriodo("dataHora", periodo).get().await().documents }
+            val sinais = async {
+                sinaisVitaisRepository.listarNoPeriodo(uid, periodo.inicio, periodo.fimExclusivo)
+            }
 
             val linhasTomas = (previstas.await() + realizadas.await()).distinctBy { it.id }.mapNotNull { doc ->
                 val prevista = doc.getTimestamp("dataHoraPrevista")?.toDate()?.time
@@ -120,7 +125,17 @@ class RelatorioViewModel @Inject constructor(
                     data
                 )
             }
-            (linhasTomas + linhasExames).sortedBy { it.data }
+            val linhasSinais = sinais.await().map { sinal ->
+                LinhaRelatorio.SinalVital(
+                    tipo = sinal.tipo,
+                    valorPrincipal = sinal.valorPrincipal,
+                    valorSecundario = sinal.valorSecundario,
+                    pulso = sinal.pulso,
+                    nota = sinal.nota,
+                    data = sinal.dataHora
+                )
+            }
+            (linhasTomas + linhasExames + linhasSinais).sortedBy { it.data }
         }
 
     private fun CollectionReference.noPeriodo(campo: String, periodo: PeriodoRelatorio) =

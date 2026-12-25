@@ -7,6 +7,14 @@ import pt.upcacare.app.repositories.Toma
 import pt.upcacare.app.ui.calendario.chaveDoDia
 import pt.upcacare.app.ui.estatisticas.PeriodoAdesao
 import pt.upcacare.app.ui.estatisticas.resumirAdesao
+import pt.upcacare.app.ui.sinais.PeriodoSinais
+import pt.upcacare.app.ui.sinais.RegistoSinalVital
+import pt.upcacare.app.ui.sinais.TipoSinalVital
+import pt.upcacare.app.ui.sinais.calcularMediaSinais
+import pt.upcacare.app.ui.sinais.classificarSinal
+import pt.upcacare.app.ui.sinais.filtrarSinaisPorPeriodo
+import pt.upcacare.app.ui.sinais.formatarMediaSinal
+import pt.upcacare.app.ui.sinais.formatarValorSinal
 import pt.upcacare.app.ui.stock.ReceitaMedicamento
 import pt.upcacare.app.ui.stock.StockMedicamento
 import pt.upcacare.app.ui.stock.ValidadeReceita
@@ -38,6 +46,7 @@ data class DadosAssistente(
     val alertas: List<Alerta> = emptyList(),
     val stock: List<StockMedicamento> = emptyList(),
     val receitas: List<ReceitaMedicamento> = emptyList(),
+    val sinaisVitais: List<RegistoSinalVital> = emptyList(),
     val aCarregar: Boolean = true,
     val erro: String? = null
 )
@@ -57,6 +66,7 @@ internal val SUGESTOES_ASSISTENTE = listOf(
     "Tomas de hoje",
     "Próxima toma",
     "Próximos exames",
+    "Sinais vitais",
     "Resumo geral",
     "Stock baixo",
     "Receitas",
@@ -68,7 +78,7 @@ internal fun mensagemBoasVindas(nome: String?): String {
     val saudacao = if (!nome.isNullOrBlank()) "Olá, $nome!" else "Olá!"
     return "$saudacao Sou o assistente da UpcaCare.\n\n" +
         "Posso responder a perguntas sobre os seus dados registados: tomas de hoje ou de amanhã, " +
-        "próxima toma, medicamentos, exames, stock, receitas, alertas e adesão."
+        "próxima toma, medicamentos, exames, sinais vitais, stock, receitas, alertas e adesão."
 }
 
 internal fun diaLocalDe(instanteMillis: Long, fuso: TimeZone = TimeZone.getDefault()): Long {
@@ -258,6 +268,23 @@ internal fun responderPergunta(
     val medEspecifico = procurarMedicamento(texto, dados.medicamentos)
     if (medEspecifico != null) {
         return responderMedicamento(medEspecifico, tomasAtivas, dados.stock, dados.receitas, agora, fuso, ::diaRelativo)
+    }
+
+    // Sinais vitais
+    if (contemAlgum(texto, "sinais vitais", "sinal vital", "registos de saude")) {
+        return responderResumoSinaisVitais(dados.sinaisVitais, agora, fuso, formatoDataHora)
+    }
+    if (contemAlgum(texto, "tensao", "arterial", "sistolica", "diastolica", "pulso")) {
+        return responderSinalVital(TipoSinalVital.TENSAO_ARTERIAL, dados.sinaisVitais, agora, fuso, formatoDataHora)
+    }
+    if (contemAlgum(texto, "glicemia", "acucar", "diabetes")) {
+        return responderSinalVital(TipoSinalVital.GLICEMIA, dados.sinaisVitais, agora, fuso, formatoDataHora)
+    }
+    if (contemAlgum(texto, "peso", "quilos")) {
+        return responderSinalVital(TipoSinalVital.PESO, dados.sinaisVitais, agora, fuso, formatoDataHora)
+    }
+    if (contemAlgum(texto, "temperatura")) {
+        return responderSinalVital(TipoSinalVital.TEMPERATURA, dados.sinaisVitais, agora, fuso, formatoDataHora)
     }
 
     // Tomas de hoje
@@ -568,6 +595,25 @@ internal fun construirContextoAssistente(
         linhas += "Adesão (últimos 7 dias): $pct (${resumo7d.tomadas} tomadas, ${resumo7d.naoTomadas} não tomadas, ${resumo7d.semRegisto} sem registo)"
     }
 
+    if (dados.sinaisVitais.isNotEmpty()) {
+        val tiposPresentes = TipoSinalVital.entries.mapNotNull { tipo ->
+            val doTipo = dados.sinaisVitais.filter { it.tipo == tipo }
+            if (doTipo.isEmpty()) null else tipo to doTipo
+        }
+        if (tiposPresentes.isNotEmpty()) {
+            linhas += "Sinais vitais:"
+            tiposPresentes.forEach { (tipo, doTipo) ->
+                val ultimo = doTipo.maxByOrNull { it.dataHora } ?: return@forEach
+                val nivel = classificarSinal(ultimo)?.rotulo?.let { ", $it" }.orEmpty()
+                val dataUltimo = formatoDataHora.format(Date(ultimo.dataHora))
+                val media7d = calcularMediaSinais(
+                    filtrarSinaisPorPeriodo(doTipo, tipo, PeriodoSinais.SETE_DIAS, agora, fuso)
+                )?.let { "; média 7d: ${formatarMediaSinal(tipo, it)}" }.orEmpty()
+                linhas += "- ${tipo.rotulo}: último ${formatarValorSinal(ultimo)} ($dataUltimo$nivel)$media7d"
+            }
+        }
+    }
+
     return linhas.joinToString("\n").take(5800)
 }
 
@@ -689,6 +735,58 @@ private fun responderResumoGeral(
     if (stockBaixo > 0) linhas += "• Stock baixo: $stockBaixo medicamento(s)"
     if (receitasAtencao > 0) linhas += "• Receitas a expirar/expiradas: $receitasAtencao"
     if (adesaoSemana != null) linhas += "• Adesão (7 dias): $adesaoSemana"
+    dados.sinaisVitais.maxByOrNull { it.dataHora }?.let { ultimo ->
+        linhas += "• Último sinal vital: ${ultimo.tipo.rotulo} — ${formatarValorSinal(ultimo)}"
+    }
 
     return RespostaAssistente(linhas.joinToString("\n"))
+}
+
+private fun responderSinalVital(
+    tipo: TipoSinalVital,
+    sinais: List<RegistoSinalVital>,
+    agora: Long,
+    fuso: TimeZone,
+    formatoDataHora: SimpleDateFormat
+): RespostaAssistente {
+    val doTipo = sinais.filter { it.tipo == tipo }
+    val ultimo = doTipo.maxByOrNull { it.dataHora }
+        ?: return RespostaAssistente("Ainda não tem registos de ${tipo.rotulo.lowercase()}.")
+
+    val nivel = classificarSinal(ultimo)?.rotulo?.let { " ($it)" }.orEmpty()
+    val partes = mutableListOf(
+        "${tipo.rotulo}: último registo ${formatarValorSinal(ultimo)}$nivel em ${formatoDataHora.format(Date(ultimo.dataHora))}."
+    )
+    val seteDias = filtrarSinaisPorPeriodo(doTipo, tipo, PeriodoSinais.SETE_DIAS, agora, fuso)
+    calcularMediaSinais(seteDias)?.takeIf { it.contagem > 1 }?.let { media ->
+        partes += "Média dos últimos 7 dias (${media.contagem} medições): ${formatarMediaSinal(tipo, media)}."
+    }
+    if (ultimo.nota.isNotBlank()) {
+        partes += "Nota: ${ultimo.nota}"
+    }
+    partes += "Valores meramente informativos; não substituem avaliação médica."
+    return RespostaAssistente(partes.joinToString("\n"))
+}
+
+private fun responderResumoSinaisVitais(
+    sinais: List<RegistoSinalVital>,
+    agora: Long,
+    fuso: TimeZone,
+    formatoDataHora: SimpleDateFormat
+): RespostaAssistente {
+    if (sinais.isEmpty()) {
+        return RespostaAssistente("Ainda não tem sinais vitais registados.")
+    }
+    val linhas = TipoSinalVital.entries.mapNotNull { tipo ->
+        val doTipo = sinais.filter { it.tipo == tipo }
+        val ultimo = doTipo.maxByOrNull { it.dataHora } ?: return@mapNotNull null
+        val nivel = classificarSinal(ultimo)?.rotulo?.let { " ($it)" }.orEmpty()
+        val media7d = calcularMediaSinais(
+            filtrarSinaisPorPeriodo(doTipo, tipo, PeriodoSinais.SETE_DIAS, agora, fuso)
+        )?.takeIf { it.contagem > 1 }?.let { " · média 7d: ${formatarMediaSinal(tipo, it)}" }.orEmpty()
+        "• ${tipo.rotulo}: ${formatarValorSinal(ultimo)}$nivel — ${formatoDataHora.format(Date(ultimo.dataHora))}$media7d"
+    }
+    return RespostaAssistente(
+        "Últimos sinais vitais registados:\n${linhas.joinToString("\n")}\n\nValores meramente informativos."
+    )
 }

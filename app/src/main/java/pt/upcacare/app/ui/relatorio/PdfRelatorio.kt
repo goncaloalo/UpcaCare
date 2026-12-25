@@ -7,6 +7,9 @@ import android.graphics.pdf.PdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import pt.upcacare.app.ui.sinais.RegistoSinalVital
+import pt.upcacare.app.ui.sinais.classificarSinal
+import pt.upcacare.app.ui.sinais.formatarValorSinal
 import java.io.ByteArrayOutputStream
 
 private const val LARGURA = 595
@@ -91,6 +94,33 @@ internal fun gerarPdf(periodo: PeriodoRelatorio, linhas: List<LinhaRelatorio>): 
             escrever(
                 listOfNotNull(formatarData(exame.data, "dd/MM/yyyy HH:mm"), exame.nome, exame.local, estado)
                     .joinToString(" · "),
+                corpo
+            )
+        }
+
+        y += 12
+        val sinais = linhas.filterIsInstance<LinhaRelatorio.SinalVital>()
+        escrever("Sinais vitais (${sinais.size})", subtitulo, reservarDepois = 22)
+        if (sinais.isEmpty()) escrever("Sem sinais vitais neste período.", corpo)
+        for (sinal in sinais) {
+            val registo = RegistoSinalVital(
+                tipo = sinal.tipo,
+                valorPrincipal = sinal.valorPrincipal,
+                valorSecundario = sinal.valorSecundario,
+                pulso = sinal.pulso,
+                dataHora = sinal.data,
+                nota = sinal.nota
+            )
+            val nivel = classificarSinal(registo)?.rotulo
+            val nota = sinal.nota.takeIf { it.isNotBlank() }
+            escrever(
+                listOfNotNull(
+                    formatarData(sinal.data, "dd/MM/yyyy HH:mm"),
+                    sinal.tipo.rotulo,
+                    formatarValorSinal(registo),
+                    nivel,
+                    nota
+                ).joinToString(" · "),
                 corpo
             )
         }

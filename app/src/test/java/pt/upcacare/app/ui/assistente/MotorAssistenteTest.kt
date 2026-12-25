@@ -10,6 +10,8 @@ import pt.upcacare.app.models.Exame
 import pt.upcacare.app.repositories.Alerta
 import pt.upcacare.app.repositories.Medicamento
 import pt.upcacare.app.repositories.Toma
+import pt.upcacare.app.ui.sinais.RegistoSinalVital
+import pt.upcacare.app.ui.sinais.TipoSinalVital
 import pt.upcacare.app.ui.stock.ReceitaMedicamento
 import pt.upcacare.app.ui.stock.StockMedicamento
 import java.util.Calendar
@@ -77,6 +79,36 @@ class MotorAssistenteTest {
         receitas = listOf(
             ReceitaMedicamento("m1", "Ben-u-ron", "1000 mg", validade = hojeLocal + 3),
             ReceitaMedicamento("m2", "Brufen", "400 mg", validade = hojeLocal - 2)
+        ),
+        sinaisVitais = listOf(
+            RegistoSinalVital(
+                id = "sv1",
+                tipo = TipoSinalVital.TENSAO_ARTERIAL,
+                valorPrincipal = 135.0,
+                valorSecundario = 85.0,
+                pulso = 74,
+                dataHora = instante(2026, Calendar.DECEMBER, 21, 9, 0)
+            ),
+            RegistoSinalVital(
+                id = "sv2",
+                tipo = TipoSinalVital.TENSAO_ARTERIAL,
+                valorPrincipal = 125.0,
+                valorSecundario = 81.0,
+                pulso = 70,
+                dataHora = instante(2026, Calendar.DECEMBER, 19, 9, 0)
+            ),
+            RegistoSinalVital(
+                id = "sv3",
+                tipo = TipoSinalVital.GLICEMIA,
+                valorPrincipal = 112.0,
+                dataHora = instante(2026, Calendar.DECEMBER, 21, 8, 30)
+            ),
+            RegistoSinalVital(
+                id = "sv4",
+                tipo = TipoSinalVital.PESO,
+                valorPrincipal = 74.5,
+                dataHora = instante(2026, Calendar.DECEMBER, 20, 8, 0)
+            )
         ),
         aCarregar = false
     )
@@ -209,5 +241,34 @@ class MotorAssistenteTest {
         assertTrue(duracao.texto.contains("Brufen"))
         assertTrue(duracao.texto.contains("~20 dias"))
         assertEquals(AtalhoAssistente.STOCK, duracao.atalho)
+    }
+
+    @Test
+    fun integraSinaisVitaisNoContextoENoMotorLocal() {
+        val contexto = construirContextoAssistente(dadosBase, agora, fuso)
+        assertTrue(contexto.length <= 5800)
+        assertTrue(contexto.contains("Sinais vitais:"))
+        assertTrue(contexto.contains("135/85 mmHg"))
+        assertTrue(contexto.contains("média 7d: 130/83 mmHg"))
+        assertTrue(contexto.contains("112 mg/dL"))
+        assertTrue(contexto.contains("74,5 kg"))
+
+        val tensao = responderPergunta("Qual foi a minha última tensão arterial?", dadosBase, agora, fuso)
+        assertTrue(tensao.texto.contains("135/85 mmHg"))
+        assertTrue(tensao.texto.contains("Atenção"))
+        assertTrue(tensao.texto.contains("130/83 mmHg"))
+
+        val glicemia = responderPergunta("Como está a minha glicemia?", dadosBase, agora, fuso)
+        assertTrue(glicemia.texto.contains("112 mg/dL"))
+        assertTrue(glicemia.texto.contains("Normal"))
+
+        val resumoSinais = responderPergunta("Sinais vitais", dadosBase, agora, fuso)
+        assertTrue(resumoSinais.texto.contains("Tensão arterial"))
+        assertTrue(resumoSinais.texto.contains("Glicemia"))
+        assertTrue(resumoSinais.texto.contains("Peso"))
+
+        val febre = responderPergunta("Tenho febre, posso aumentar dose?", dadosBase, agora, fuso)
+        assertTrue(febre.texto.contains("112"))
+        assertTrue(febre.texto.contains("SNS 24"))
     }
 }

@@ -1,5 +1,6 @@
 package pt.upcacare.app.ui.relatorio
 
+import pt.upcacare.app.ui.sinais.TipoSinalVital
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -60,6 +61,15 @@ internal sealed interface LinhaRelatorio {
         val nome: String,
         val local: String?,
         val estado: String?,
+        override val data: Long
+    ) : LinhaRelatorio
+
+    data class SinalVital(
+        val tipo: TipoSinalVital,
+        val valorPrincipal: Double,
+        val valorSecundario: Double?,
+        val pulso: Int?,
+        val nota: String,
         override val data: Long
     ) : LinhaRelatorio
 }

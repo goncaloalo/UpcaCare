@@ -25,6 +25,7 @@ import kotlinx.coroutines.tasks.await
 import pt.upcacare.app.repositories.ExameRepository
 import pt.upcacare.app.repositories.MedicamentosRepository
 import pt.upcacare.app.repositories.NotificacoesRepository
+import pt.upcacare.app.ui.sinais.SinaisVitaisRepository
 import pt.upcacare.app.ui.stock.ReceitasRepository
 import pt.upcacare.app.ui.stock.StockRepository
 import java.util.UUID
@@ -45,6 +46,7 @@ class AssistenteViewModel @Inject constructor(
     notificacoesRepository: NotificacoesRepository,
     stockRepository: StockRepository,
     receitasRepository: ReceitasRepository,
+    sinaisVitaisRepository: SinaisVitaisRepository,
     db: FirebaseFirestore,
     auth: FirebaseAuth
 ) : ViewModel() {
@@ -54,21 +56,26 @@ class AssistenteViewModel @Inject constructor(
         MutableStateFlow(DadosAssistente(aCarregar = false, erro = "Inicie sessão para consultar os seus dados."))
     } else {
         combine(
-            medicamentosRepository.observar(uid),
-            exameRepository.observarExames(uid),
-            notificacoesRepository.observar(uid),
-            stockRepository.observar(uid).catch { emit(emptyList()) },
-            receitasRepository.observar(uid).catch { emit(emptyList()) }
-        ) { registo, exames, alertas, stock, receitas ->
-            DadosAssistente(
-                medicamentos = registo.medicamentos,
-                tomas = registo.tomas,
-                exames = exames,
-                alertas = alertas.alertas,
-                stock = stock,
-                receitas = receitas,
-                aCarregar = false
-            )
+            combine(
+                medicamentosRepository.observar(uid),
+                exameRepository.observarExames(uid),
+                notificacoesRepository.observar(uid),
+                stockRepository.observar(uid).catch { emit(emptyList()) },
+                receitasRepository.observar(uid).catch { emit(emptyList()) }
+            ) { registo, exames, alertas, stock, receitas ->
+                DadosAssistente(
+                    medicamentos = registo.medicamentos,
+                    tomas = registo.tomas,
+                    exames = exames,
+                    alertas = alertas.alertas,
+                    stock = stock,
+                    receitas = receitas,
+                    aCarregar = false
+                )
+            },
+            sinaisVitaisRepository.observar(uid).catch { emit(emptyList()) }
+        ) { base, sinaisVitais ->
+            base.copy(sinaisVitais = sinaisVitais)
         }.catch {
             emit(DadosAssistente(aCarregar = false, erro = "Verifique a ligação e tente novamente."))
         }
