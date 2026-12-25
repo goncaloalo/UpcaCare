@@ -42,6 +42,7 @@ internal val ferramentas = listOf(
     Ferramenta("farmacias", "Farmácias", "Medicação") { Farmacias() },
     Ferramenta("adesao", "Estatísticas de adesão", "Acompanhamento") { pt.upcacare.app.ui.estatisticas.EstatisticasView() },
     Ferramenta("historico", "Histórico", "Acompanhamento") { pt.upcacare.app.ui.historico.HistoricoView() },
+    Ferramenta("sinais", "Sinais vitais", "Acompanhamento") { pt.upcacare.app.ui.sinais.SinaisVitaisView() },
     Ferramenta("relatorio", "Relatório em PDF", "Acompanhamento") { pt.upcacare.app.ui.relatorio.RelatorioView() },
     Ferramenta("saude", "Health Connect", "Acompanhamento") { SaudeView() },
     Ferramenta("cartao", "Cartão de emergência", "Dados pessoais") { pt.upcacare.app.ui.emergencia.EmergenciaView() },
