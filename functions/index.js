@@ -8,7 +8,10 @@ const {
   SCHEMA_RESPOSTA_ASSISTENTE,
   validarPedidoAssistente,
   extrairRespostaAssistente,
-  statusDeErroGemini
+  statusDeErroGemini,
+  SCHEMA_DOCUMENTO_MEDICO,
+  validarPedidoDocumento,
+  extrairDocumentoMedico
 } = require("./lib");
 
 const apiKey = defineSecret("MYHEALTHBOX_API_KEY");
@@ -33,7 +36,7 @@ function deveTentarProximoModelo(erro) {
   return nome.includes("Timeout") || msg.includes("timed out") || msg.includes("high demand");
 }
 
-async function criarInteracaoComFallback(client, baseParams, etiqueta) {
+async function criarInteracaoComFallback(client, baseParams, etiqueta, timeoutMsOverride = null) {
   let ultimoErro;
   for (let i = 0; i < MODELOS_GEMINI.length; i++) {
     const cfg = MODELOS_GEMINI[i];
@@ -49,7 +52,7 @@ async function criarInteracaoComFallback(client, baseParams, etiqueta) {
           }
         },
         {
-          timeout_ms: cfg.timeoutMs,
+          timeout_ms: timeoutMsOverride ?? cfg.timeoutMs,
           retries: { strategy: "none" }
         }
       );
@@ -319,4 +322,81 @@ exports.perguntarAssistente = onCall({
     atalho: parsed.atalho,
     interactionId: interaction?.id || null
   };
+});
+
+exports.analisarDocumentoMedico = onCall({
+  region: "europe-west1",
+  secrets: [geminiApiKey],
+  timeoutSeconds: 90,
+  memory: "512MiB",
+  maxInstances: 2
+}, async request => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Inicie sessão para analisar documentos médicos.");
+  }
+
+  const validado = validarPedidoDocumento(request.data);
+  if (validado.erro) {
+    throw new HttpsError("invalid-argument", validado.erro);
+  }
+
+  const promptSistema =
+    "És um assistente clínico que extrai informação estruturada de documentos médicos portugueses " +
+    "(receitas médicas, guias de tratamento e convocatórias ou requisições de exames) para a aplicação UpcaCare.\n" +
+    "Regras obrigatórias:\n" +
+    "- Extrai apenas informação claramente visível no documento; nunca inventes medicamentos, dosagens, datas, horários ou exames.\n" +
+    "- Classifica 'tipoDocumento' como 'RECEITA_MEDICA', 'CONVOCATORIA_EXAME', 'MISTO' ou 'DESCONHECIDO'.\n" +
+    "- Em 'validadeReceita', usa exatamente 'dd/MM/yyyy' ou null se não constar no documento.\n" +
+    "- Para cada medicamento, extrai nome, principioAtivo (se visível, senão ''), dosagem, frequencia, " +
+    "horariosSugeridos no formato 'HH:mm' (array vazio se não houver horário explícito) e duracaoDias (inteiro 1..365 ou null).\n" +
+    "- Para cada exame, extrai nome, data ('dd/MM/yyyy' ou null), hora ('HH:mm' ou null), local, preparacao original e " +
+    "preparacaoSimplificada em português europeu simples e claro para utentes idosos (frases curtas começadas por '• ', sem asteriscos), " +
+    "mantendo apenas o que estiver no documento ou '' se não houver instruções de preparação.\n" +
+    "- Nunca faças diagnósticos nem recomendes alterar medicação.";
+
+  const promptUtilizador =
+    "Analisa este documento médico em anexo e devolve apenas o JSON estruturado segundo o esquema definido.";
+
+  const mediaPart =
+    validado.mimeType === "application/pdf"
+      ? { type: "document", data: validado.base64, mime_type: "application/pdf" }
+      : { type: "image", data: validado.base64, mime_type: validado.mimeType };
+
+  const textPart = { type: "text", text: promptUtilizador };
+
+  let interaction;
+  try {
+    const client = criarClienteGemini();
+    interaction = await criarInteracaoComFallback(
+      client,
+      {
+        system_instruction: promptSistema,
+        input: [mediaPart, textPart],
+        store: false,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: SCHEMA_DOCUMENTO_MEDICO
+        },
+        generation_config: {
+          max_output_tokens: 2048
+        }
+      },
+      "analisarDocumentoMedico",
+      25_000
+    );
+  } catch (erro) {
+    const status = statusDeErroGemini(erro);
+    if (status === 402 || status === 429) {
+      throw new HttpsError("resource-exhausted", "Limite de análises atingido. Tente mais tarde.");
+    }
+    throw new HttpsError("unavailable", "Não foi possível analisar o documento neste momento.");
+  }
+
+  const resultado = extrairDocumentoMedico(interaction?.output_text);
+  if (!resultado) {
+    throw new HttpsError("unavailable", "Não foi possível interpretar o resultado da análise do documento.");
+  }
+
+  return resultado;
 });

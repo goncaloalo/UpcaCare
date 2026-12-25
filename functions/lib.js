@@ -115,6 +115,236 @@ function statusDeErroGemini(erro) {
   return Number.isFinite(status) ? status : null;
 }
 
+const MIME_DOCUMENTO_PERMITIDOS = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf"
+];
+
+const MAX_BYTES_DOCUMENTO = 6 * 1024 * 1024; // 6 MiB (6_291_456 bytes)
+
+const TIPOS_DOCUMENTO_MEDICO = [
+  "RECEITA_MEDICA",
+  "CONVOCATORIA_EXAME",
+  "MISTO",
+  "DESCONHECIDO"
+];
+
+const SCHEMA_DOCUMENTO_MEDICO = {
+  type: "object",
+  properties: {
+    tipoDocumento: {
+      type: "string",
+      enum: TIPOS_DOCUMENTO_MEDICO,
+      description: "Classificação do documento médico analisado."
+    },
+    validadeReceita: {
+      type: ["string", "null"],
+      description: "Data de validade da receita no formato dd/MM/yyyy, ou null se não existir."
+    },
+    medicamentos: {
+      type: "array",
+      description: "Lista de medicamentos prescritos encontrados no documento.",
+      items: {
+        type: "object",
+        properties: {
+          nome: { type: "string" },
+          principioAtivo: { type: "string" },
+          dosagem: { type: "string" },
+          frequencia: { type: "string" },
+          horariosSugeridos: {
+            type: "array",
+            items: { type: "string" }
+          },
+          duracaoDias: { type: ["integer", "null"] }
+        },
+        required: [
+          "nome",
+          "principioAtivo",
+          "dosagem",
+          "frequencia",
+          "horariosSugeridos",
+          "duracaoDias"
+        ],
+        additionalProperties: false
+      }
+    },
+    exames: {
+      type: "array",
+      description: "Lista de exames ou consultas de diagnóstico encontrados no documento.",
+      items: {
+        type: "object",
+        properties: {
+          nome: { type: "string" },
+          data: { type: ["string", "null"] },
+          hora: { type: ["string", "null"] },
+          local: { type: "string" },
+          preparacao: { type: "string" },
+          preparacaoSimplificada: { type: "string" }
+        },
+        required: [
+          "nome",
+          "data",
+          "hora",
+          "local",
+          "preparacao",
+          "preparacaoSimplificada"
+        ],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ["tipoDocumento", "validadeReceita", "medicamentos", "exames"],
+  additionalProperties: false
+};
+
+function validarPedidoDocumento(data) {
+  const mimeType = typeof data?.mimeType === "string" ? data.mimeType.trim().toLowerCase() : "";
+  if (!MIME_DOCUMENTO_PERMITIDOS.includes(mimeType)) {
+    return {
+      erro: "Formato de documento não suportado. Utilize JPEG, PNG, WEBP ou PDF."
+    };
+  }
+
+  if (typeof data?.dadosBase64 !== "string") {
+    return { erro: "Conteúdo do documento em falta ou inválido." };
+  }
+
+  const semPrefixo = data.dadosBase64.trim().replace(/^data:[^;,]+;base64,/i, "");
+  const semEspacos = semPrefixo.replace(/\s+/g, "");
+  if (!semEspacos || semEspacos.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(semEspacos)) {
+    return { erro: "Conteúdo do documento inválido." };
+  }
+
+  const buffer = Buffer.from(semEspacos, "base64");
+  if (buffer.length < 1 || buffer.length > MAX_BYTES_DOCUMENTO) {
+    return { erro: "O documento deve ter entre 1 byte e 6 MB." };
+  }
+
+  return {
+    base64: buffer.toString("base64"),
+    mimeType
+  };
+}
+
+function normalizarDataDdMmYyyy(valor) {
+  if (typeof valor !== "string") return null;
+  const limpo = valor.trim();
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(limpo);
+  if (!match) return null;
+
+  const dia = Number(match[1]);
+  const mes = Number(match[2]);
+  const ano = Number(match[3]);
+  if (ano < 1900 || ano > 2100 || mes < 1 || mes > 12 || dia < 1 || dia > 31) {
+    return null;
+  }
+
+  const dataUtc = new Date(Date.UTC(ano, mes - 1, dia));
+  if (
+    dataUtc.getUTCFullYear() !== ano ||
+    dataUtc.getUTCMonth() !== mes - 1 ||
+    dataUtc.getUTCDate() !== dia
+  ) {
+    return null;
+  }
+
+  return limpo;
+}
+
+function normalizarHoraHhMm(valor) {
+  if (typeof valor !== "string") return null;
+  const limpo = valor.trim();
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(limpo) ? limpo : null;
+}
+
+function extrairDocumentoMedico(rawText) {
+  if (typeof rawText !== "string") return null;
+  let limpo = rawText.trim();
+  if (!limpo) return null;
+
+  const fenceMatch = /^```(?:json)?\s*\r?\n?([\s\S]*?)\r?\n?```$/i.exec(limpo);
+  if (fenceMatch) {
+    limpo = fenceMatch[1].trim();
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(limpo);
+  } catch {
+    return null;
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return null;
+  }
+
+  const tipoDocumento =
+    typeof parsed.tipoDocumento === "string" &&
+    TIPOS_DOCUMENTO_MEDICO.includes(parsed.tipoDocumento.trim())
+      ? parsed.tipoDocumento.trim()
+      : "DESCONHECIDO";
+
+  const validadeReceita = normalizarDataDdMmYyyy(parsed.validadeReceita);
+
+  const medicamentos = Array.isArray(parsed.medicamentos)
+    ? parsed.medicamentos
+        .slice(0, 20)
+        .filter(item => item && typeof item === "object" && typeof item.nome === "string" && item.nome.trim().length > 0)
+        .map(item => {
+          const horariosBrutos = Array.isArray(item.horariosSugeridos) ? item.horariosSugeridos : [];
+          const horariosSugeridos = [
+            ...new Set(
+              horariosBrutos
+                .map(normalizarHoraHhMm)
+                .filter(Boolean)
+            )
+          ].slice(0, 10);
+
+          const duracaoDias =
+            Number.isInteger(item.duracaoDias) &&
+            item.duracaoDias >= 1 &&
+            item.duracaoDias <= 365
+              ? item.duracaoDias
+              : null;
+
+          return {
+            nome: item.nome.trim().slice(0, 160),
+            principioAtivo: typeof item.principioAtivo === "string" ? item.principioAtivo.trim().slice(0, 160) : "",
+            dosagem: typeof item.dosagem === "string" ? item.dosagem.trim().slice(0, 80) : "",
+            frequencia: typeof item.frequencia === "string" ? item.frequencia.trim().slice(0, 120) : "",
+            horariosSugeridos,
+            duracaoDias
+          };
+        })
+    : [];
+
+  const exames = Array.isArray(parsed.exames)
+    ? parsed.exames
+        .slice(0, 20)
+        .filter(item => item && typeof item === "object" && typeof item.nome === "string" && item.nome.trim().length > 0)
+        .map(item => ({
+          nome: item.nome.trim().slice(0, 160),
+          data: normalizarDataDdMmYyyy(item.data),
+          hora: normalizarHoraHhMm(item.hora),
+          local: typeof item.local === "string" ? item.local.trim().slice(0, 160) : "",
+          preparacao: typeof item.preparacao === "string" ? item.preparacao.trim().slice(0, 2000) : "",
+          preparacaoSimplificada:
+            typeof item.preparacaoSimplificada === "string"
+              ? item.preparacaoSimplificada.trim().slice(0, 1500)
+              : ""
+        }))
+    : [];
+
+  return {
+    tipoDocumento,
+    validadeReceita,
+    medicamentos,
+    exames
+  };
+}
+
 module.exports = {
   normalizarGtin,
   registoDeProduto,
@@ -123,5 +353,11 @@ module.exports = {
   SCHEMA_RESPOSTA_ASSISTENTE,
   validarPedidoAssistente,
   extrairRespostaAssistente,
-  statusDeErroGemini
+  statusDeErroGemini,
+  MIME_DOCUMENTO_PERMITIDOS,
+  MAX_BYTES_DOCUMENTO,
+  TIPOS_DOCUMENTO_MEDICO,
+  SCHEMA_DOCUMENTO_MEDICO,
+  validarPedidoDocumento,
+  extrairDocumentoMedico
 };
