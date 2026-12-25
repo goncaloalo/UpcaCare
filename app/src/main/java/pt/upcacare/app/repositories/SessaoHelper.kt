@@ -8,6 +8,7 @@ import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
 import kotlinx.coroutines.withTimeoutOrNull
+import pt.upcacare.app.ui.assistente.HistoricoAssistenteStore
 import pt.upcacare.app.widget.WidgetTomas
 
 object SessaoHelper {
@@ -21,6 +22,7 @@ object SessaoHelper {
             }
         }
         auth.signOut()
+        HistoricoAssistenteStore.limpar()
         AlarmesTomas.cancelarTodos(app)
         WidgetTomas.limpar(app)
         runCatching { File(app.cacheDir, "relatorios").deleteRecursively() }
@@ -57,6 +59,7 @@ object SessaoHelper {
                 .apply()
         }
         runCatching { WorkManager.getInstance(app).cancelAllWorkByTag("registos-toma-utente:$uid") }
+        HistoricoAssistenteStore.limpar()
         AlarmesTomas.cancelarTodos(app)
         WidgetTomas.limpar(app)
     }

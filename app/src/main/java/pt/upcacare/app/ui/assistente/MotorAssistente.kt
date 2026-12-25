@@ -29,13 +29,26 @@ import java.util.Locale
 import java.util.TimeZone
 
 enum class AtalhoAssistente(val rotulo: String) {
+    HOME("Ir para o início"),
     MEDICAMENTOS("Ver medicamentos"),
+    ADICIONAR_MEDICAMENTO("Adicionar medicamento"),
     EXAMES("Ver exames"),
     CALENDARIO("Abrir calendário"),
+    PERFIL("Abrir perfil"),
     ALERTAS("Ver alertas"),
     STOCK("Ver stock"),
     RECEITAS("Ver receitas"),
-    ESTATISTICAS("Ver estatísticas")
+    ESTATISTICAS("Ver estatísticas"),
+    HISTORICO("Ver histórico"),
+    SINAIS_VITAIS("Ver sinais vitais"),
+    RELATORIO("Abrir relatório PDF"),
+    PASSOS("Ver passos e atividade"),
+    CARTAO_EMERGENCIA("Cartão de emergência"),
+    COFRE("Cofre de documentos"),
+    FOTOS("Fotografias das embalagens"),
+    FARMACIAS("Procurar farmácias"),
+    DIGITALIZAR("Digitalizar receita/exame"),
+    MAIS("Abrir Mais")
 }
 
 data class DadosAssistente(
@@ -77,8 +90,8 @@ internal val SUGESTOES_ASSISTENTE = listOf(
 internal fun mensagemBoasVindas(nome: String?): String {
     val saudacao = if (!nome.isNullOrBlank()) "Olá, $nome!" else "Olá!"
     return "$saudacao Sou o assistente da UpcaCare.\n\n" +
-        "Posso responder a perguntas sobre os seus dados registados: tomas de hoje ou de amanhã, " +
-        "próxima toma, medicamentos, exames, sinais vitais, stock, receitas, alertas e adesão."
+        "Posso responder sobre os seus dados e também executar ações na app: registar sinais vitais (ex.: peso ou tensão), " +
+        "adicionar medicamentos ou exames, marcar/adiar tomas, atualizar stock ou receitas, ajustar tema/passos e abrir qualquer ecrã."
 }
 
 internal fun diaLocalDe(instanteMillis: Long, fuso: TimeZone = TimeZone.getDefault()): Long {
@@ -751,7 +764,10 @@ private fun responderSinalVital(
 ): RespostaAssistente {
     val doTipo = sinais.filter { it.tipo == tipo }
     val ultimo = doTipo.maxByOrNull { it.dataHora }
-        ?: return RespostaAssistente("Ainda não tem registos de ${tipo.rotulo.lowercase()}.")
+        ?: return RespostaAssistente(
+            "Ainda não tem registos de ${tipo.rotulo.lowercase()}.",
+            AtalhoAssistente.SINAIS_VITAIS
+        )
 
     val nivel = classificarSinal(ultimo)?.rotulo?.let { " ($it)" }.orEmpty()
     val partes = mutableListOf(
@@ -765,7 +781,7 @@ private fun responderSinalVital(
         partes += "Nota: ${ultimo.nota}"
     }
     partes += "Valores meramente informativos; não substituem avaliação médica."
-    return RespostaAssistente(partes.joinToString("\n"))
+    return RespostaAssistente(partes.joinToString("\n"), AtalhoAssistente.SINAIS_VITAIS)
 }
 
 private fun responderResumoSinaisVitais(
@@ -775,7 +791,7 @@ private fun responderResumoSinaisVitais(
     formatoDataHora: SimpleDateFormat
 ): RespostaAssistente {
     if (sinais.isEmpty()) {
-        return RespostaAssistente("Ainda não tem sinais vitais registados.")
+        return RespostaAssistente("Ainda não tem sinais vitais registados.", AtalhoAssistente.SINAIS_VITAIS)
     }
     val linhas = TipoSinalVital.entries.mapNotNull { tipo ->
         val doTipo = sinais.filter { it.tipo == tipo }
@@ -787,6 +803,7 @@ private fun responderResumoSinaisVitais(
         "• ${tipo.rotulo}: ${formatarValorSinal(ultimo)}$nivel — ${formatoDataHora.format(Date(ultimo.dataHora))}$media7d"
     }
     return RespostaAssistente(
-        "Últimos sinais vitais registados:\n${linhas.joinToString("\n")}\n\nValores meramente informativos."
+        "Últimos sinais vitais registados:\n${linhas.joinToString("\n")}\n\nValores meramente informativos.",
+        AtalhoAssistente.SINAIS_VITAIS
     )
 }
