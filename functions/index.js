@@ -1,32 +1,75 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
+const { GoogleGenAI } = require("@google/genai");
+const {
+  normalizarGtin,
+  registoDeProduto,
+  criarCacheTtl,
+  SCHEMA_RESPOSTA_ASSISTENTE,
+  validarPedidoAssistente,
+  extrairRespostaAssistente,
+  statusDeErroGemini
+} = require("./lib");
 
 const apiKey = defineSecret("MYHEALTHBOX_API_KEY");
+const geminiApiKey = defineSecret("GEMINI_API_KEY");
+const MODELOS_GEMINI = [
+  { model: "gemini-4-neon", thinkingLevel: "low", timeoutMs: 12_000 },
+  { model: "gemini-4-hydrogen", thinkingLevel: "low", timeoutMs: 12_000 },
+  { model: "gemini-3.5-flash-lite", thinkingLevel: "minimal", timeoutMs: 10_000 }
+];
 
-function normalizarGtin(codigo) {
-  if (typeof codigo !== "string" || !/^\d{8}$|^\d{12,14}$/.test(codigo)) return null;
-
-  const digitos = codigo.split("").map(Number);
-  const controlo = digitos.pop();
-  const soma = digitos.reverse().reduce((total, digito, indice) => {
-    return total + digito * (indice % 2 === 0 ? 3 : 1);
-  }, 0);
-
-  if ((10 - soma % 10) % 10 !== controlo) return null;
-  return codigo.padStart(14, "0");
+function criarClienteGemini() {
+  return new GoogleGenAI({ apiKey: geminiApiKey.value().trim() });
 }
 
-function registoDeProduto(produto, gtin) {
-  // O NMAN português da fonte INFOMED identifica uma apresentação pelo CNP.
-  const registo = /^pt_hum_([0-9]{7})$/.exec(produto.nman_code || "");
-  if (!registo) return null;
-
-  const codigos = [produto.ean_code, produto.barcode]
-    .flatMap(valor => String(valor || "").match(/\b\d{8,14}\b/g) || []);
-  if (!codigos.some(codigo => normalizarGtin(codigo) === gtin)) return null;
-
-  return registo[1];
+function deveTentarProximoModelo(erro) {
+  const status = statusDeErroGemini(erro);
+  if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
+    return true;
+  }
+  const nome = String(erro?.name || "");
+  const msg = String(erro?.message || "").toLowerCase();
+  return nome.includes("Timeout") || msg.includes("timed out") || msg.includes("high demand");
 }
+
+async function criarInteracaoComFallback(client, baseParams, etiqueta) {
+  let ultimoErro;
+  for (let i = 0; i < MODELOS_GEMINI.length; i++) {
+    const cfg = MODELOS_GEMINI[i];
+    try {
+      return await client.interactions.create(
+        {
+          ...baseParams,
+          model: cfg.model,
+          automatic_continuation: false,
+          generation_config: {
+            ...(baseParams.generation_config || {}),
+            thinking_level: cfg.thinkingLevel
+          }
+        },
+        {
+          timeout_ms: cfg.timeoutMs,
+          retries: { strategy: "none" }
+        }
+      );
+    } catch (erro) {
+      ultimoErro = erro;
+      const status = statusDeErroGemini(erro);
+      console.error(`${etiqueta} [${cfg.model}] error:`, status, erro?.message || erro);
+      if (i < MODELOS_GEMINI.length - 1 && deveTentarProximoModelo(erro)) {
+        continue;
+      }
+      throw erro;
+    }
+  }
+  throw ultimoErro;
+}
+
+// Cache limitada em memória para evitar chamadas repetidas em instâncias quentes.
+const cacheRegistos = criarCacheTtl(500, 24 * 60 * 60 * 1000);
+const lerCache = chave => cacheRegistos.ler(chave);
+const guardarCache = (chave, valor) => cacheRegistos.guardar(chave, valor);
 
 async function procurar(codigo, campo) {
   const url = new URL("https://api.myhealthbox.eu/fulltext");
@@ -81,6 +124,10 @@ exports.consultaMedicamentoEan = onCall({
       throw new HttpsError("invalid-argument", "Número de registo parcial inválido.");
     }
 
+    const chaveCache = `parcial:${parcial}`;
+    const emCache = lerCache(chaveCache);
+    if (emCache !== undefined) return { registo: emCache };
+
     const produtos = await procurar(parcial, "barcode");
     const registos = [...new Set(produtos.flatMap(produto => {
       const match = /^pt_hum_([0-9]{7})$/.exec(produto?.nman_code || "");
@@ -89,7 +136,9 @@ exports.consultaMedicamentoEan = onCall({
       return codigos.includes(match[1]) ? [match[1]] : [];
     }))];
 
-    return { registo: registos.length === 1 ? registos[0] : null };
+    const registo = registos.length === 1 ? registos[0] : null;
+    guardarCache(chaveCache, registo);
+    return { registo };
   }
 
   const codigo = request.data?.ean;
@@ -97,6 +146,10 @@ exports.consultaMedicamentoEan = onCall({
   if (!gtin || ![8, 13].includes(codigo.length)) {
     throw new HttpsError("invalid-argument", "EAN inválido.");
   }
+
+  const chaveCache = `gtin:${gtin}`;
+  const emCache = lerCache(chaveCache);
+  if (emCache !== undefined) return { registo: emCache };
 
   let produtos = await procurar(codigo, "barcode");
   let registos = [...new Set(produtos.map(produto => registoDeProduto(produto, gtin)).filter(Boolean))];
@@ -107,5 +160,163 @@ exports.consultaMedicamentoEan = onCall({
     registos = [...new Set(produtos.map(produto => registoDeProduto(produto, gtin)).filter(Boolean))];
   }
 
-  return { registo: registos.length === 1 ? registos[0] : null };
+  const registo = registos.length === 1 ? registos[0] : null;
+  guardarCache(chaveCache, registo);
+  return { registo };
+});
+
+exports.simplificarPreparacaoExame = onCall({
+  region: "europe-west1",
+  secrets: [geminiApiKey],
+  timeoutSeconds: 60,
+  maxInstances: 2
+}, async request => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Inicie sessão para simplificar instruções.");
+  }
+
+  const preparacao = typeof request.data?.preparacao === "string" ? request.data.preparacao.trim() : "";
+  const nomeExame = typeof request.data?.nomeExame === "string" ? request.data.nomeExame.trim().slice(0, 160) : "";
+
+  if (preparacao.length < 10 || preparacao.length > 3000) {
+    throw new HttpsError("invalid-argument", "As instruções de preparação devem ter entre 10 e 3000 caracteres.");
+  }
+
+  const chaveCache = `exame:${nomeExame.toLowerCase()}|${preparacao.toLowerCase()}`;
+  const emCache = lerCache(chaveCache);
+  if (emCache !== undefined) {
+    return { simplificada: emCache };
+  }
+
+  const promptSistema =
+    "És um assistente que reescreve instruções de preparação de exames médicos em português europeu simples e claro, " +
+    "pensado para utentes idosos. Regras obrigatórias:\n" +
+    "- Usa frases curtas e uma lista de pontos simples começados por '• '.\n" +
+    "- Mantém rigorosamente apenas a informação presente no texto original (horas de jejum, líquidos, documentos, horários).\n" +
+    "- NUNCA inventes cuidados, NUNCA faças diagnósticos e NUNCA recomendes alterar ou suspender medicação salvo se o texto original o disser explicitamente.\n" +
+    "- Devolve apenas a lista simplificada, sem introduções nem markdown com asteriscos.";
+
+  const promptUtilizador = (nomeExame ? `Exame: ${nomeExame}\n` : "") + `Instruções originais:\n${preparacao}`;
+
+  let texto;
+  try {
+    const client = criarClienteGemini();
+    const interaction = await criarInteracaoComFallback(
+      client,
+      {
+        system_instruction: promptSistema,
+        input: promptUtilizador,
+        store: false,
+        generation_config: {
+          max_output_tokens: 1024
+        }
+      },
+      "simplificarPreparacaoExame"
+    );
+    texto = interaction.output_text?.trim();
+  } catch (erro) {
+    const status = statusDeErroGemini(erro);
+    if (status === 402 || status === 429) {
+      throw new HttpsError("resource-exhausted", "Limite de simplificações atingido. Tente mais tarde.");
+    }
+    throw new HttpsError("unavailable", "Não foi possível contactar o serviço de simplificação.");
+  }
+
+  if (!texto) {
+    throw new HttpsError("unavailable", "Não foi possível gerar uma versão simplificada.");
+  }
+
+  guardarCache(chaveCache, texto);
+  return { simplificada: texto };
+});
+
+exports.perguntarAssistente = onCall({
+  region: "europe-west1",
+  secrets: [geminiApiKey],
+  timeoutSeconds: 60,
+  maxInstances: 2
+}, async request => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Inicie sessão para conversar com o assistente.");
+  }
+
+  const validado = validarPedidoAssistente(request.data);
+  if (validado.erro) {
+    throw new HttpsError("invalid-argument", validado.erro);
+  }
+
+  const promptSistema =
+    "És o assistente inteligente da aplicação UpcaCare. Conversas de forma natural, empática, clara e útil em português europeu, " +
+    "como um assistente de IA moderno e acessível.\n" +
+    "Como deves ajudar:\n" +
+    "- Responde de forma conversacional e verdadeiramente útil a qualquer pergunta do utilizador (rotina de saúde, primeiros socorros práticos, " +
+    "dúvidas sobre medicamentos ou exames, bem-estar ou conversa do dia a dia).\n" +
+    "- Tens acesso aos dados do utilizador na UpcaCare (medicamentos, horários, exames, stock, receitas, alertas e adesão) no contexto abaixo: " +
+    "usa esses dados sempre que forem relevantes, sem inventar registos que não existam.\n" +
+    "- Se o utilizador relatar um acidente (ex.: queda), dor ou sintoma, mostra empatia primeiro, dá orientações práticas e claras " +
+    "(ex.: sinais de alerta a observar, cuidados imediatos seguros) e, de forma natural — nunca como uma resposta robótica ou seca — " +
+    "sugere avaliação médica, SNS 24 (808 24 24 24) ou 112 se houver sinais de gravidade.\n" +
+    "- Não faças diagnósticos definitivos nem prescrevas alterações de dose, mas explica sempre de forma útil e humana.\n" +
+    "- Evita markdown pesado (sem asteriscos de negrito); usa parágrafos curtos ou listas simples com '• ' quando ajudar a ler.\n" +
+    "- Define 'atalho' apenas quando abrir um ecrã específico da UpcaCare ajudar diretamente (caso contrário devolve null).";
+
+  const entrada = validado.contexto
+    ? `Dados atuais do utente:\n${validado.contexto}\n\nPergunta do utente:\n${validado.pergunta}`
+    : validado.pergunta;
+
+  const client = criarClienteGemini();
+  const chamarGemini = previousId =>
+    criarInteracaoComFallback(
+      client,
+      {
+        system_instruction: promptSistema,
+        input: entrada,
+        ...(previousId ? { previous_interaction_id: previousId } : {}),
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: SCHEMA_RESPOSTA_ASSISTENTE
+        },
+        generation_config: {
+          max_output_tokens: 1500
+        }
+      },
+      "perguntarAssistente"
+    );
+
+  let interaction;
+  try {
+    interaction = await chamarGemini(validado.previousInteractionId);
+  } catch (erro) {
+    const status = statusDeErroGemini(erro);
+    console.error("perguntarAssistente Gemini error:", status, erro?.message || erro);
+    // Se a interação anterior expirou ou já não existe, tenta uma nova conversa limpa.
+    if (validado.previousInteractionId && (status === 400 || status === 404)) {
+      try {
+        interaction = await chamarGemini(null);
+      } catch (erroRetry) {
+        const statusRetry = statusDeErroGemini(erroRetry);
+        console.error("perguntarAssistente Gemini retry error:", statusRetry, erroRetry?.message || erroRetry);
+        if (statusRetry === 402 || statusRetry === 429) {
+          throw new HttpsError("resource-exhausted", "Limite de perguntas atingido. Tente mais tarde.");
+        }
+        throw new HttpsError("unavailable", "O assistente inteligente está temporariamente indisponível.");
+      }
+    } else if (status === 402 || status === 429) {
+      throw new HttpsError("resource-exhausted", "Limite de perguntas atingido. Tente mais tarde.");
+    } else {
+      throw new HttpsError("unavailable", "Não foi possível contactar o assistente inteligente.");
+    }
+  }
+
+  const parsed = extrairRespostaAssistente(interaction?.output_text);
+  if (!parsed) {
+    throw new HttpsError("unavailable", "Não foi possível gerar uma resposta neste momento.");
+  }
+
+  return {
+    resposta: parsed.resposta,
+    atalho: parsed.atalho,
+    interactionId: interaction?.id || null
+  };
 });

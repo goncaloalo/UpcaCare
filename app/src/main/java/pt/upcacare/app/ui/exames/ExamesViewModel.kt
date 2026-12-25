@@ -4,12 +4,16 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.Timestamp
+import com.google.firebase.functions.FirebaseFunctions
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import pt.upcacare.app.models.Exame
 import pt.upcacare.app.models.minutosDosAvisos
 import pt.upcacare.app.repositories.ExameRepository
@@ -35,13 +39,15 @@ data class ExamesViewState(
     val minuto: Int? = null,
     val lembrete: Boolean = true,
     val lembretesMinutos: Set<Long> = setOf(1440L),
-    val error: String? = null
+    val error: String? = null,
+    val simplificandoId: String? = null,
+    val erroSimplificacao: String? = null
 )
 
 @HiltViewModel
 class ExamesViewModel @Inject constructor(
     private val exameRepository: ExameRepository,
-    @ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ExamesViewState())
@@ -195,5 +201,63 @@ class ExamesViewModel @Inject constructor(
                 }
             }
         }.launchIn(viewModelScope)
+    }
+
+    fun simplificarPreparacao(exame: Exame) {
+        val id = exame.id ?: return
+        val preparacao = exame.preparacao?.trim().orEmpty()
+        if (preparacao.length < 10) {
+            _uiState.value = _uiState.value.copy(
+                erroSimplificacao = "Escreva instruções mais detalhadas para poder simplificar."
+            )
+            return
+        }
+        if (_uiState.value.simplificandoId != null) return
+
+        _uiState.value = _uiState.value.copy(simplificandoId = id, erroSimplificacao = null)
+        viewModelScope.launch {
+            try {
+                val resultado = FirebaseFunctions.getInstance("europe-west1")
+                    .getHttpsCallable("simplificarPreparacaoExame")
+                    .call(
+                        mapOf(
+                            "nomeExame" to exame.nome.orEmpty(),
+                            "preparacao" to preparacao
+                        )
+                    )
+                    .await()
+                val texto = ((resultado.getData() as? Map<*, *>)?.get("simplificada") as? String)
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Resposta vazia")
+
+                exameRepository.guardarPreparacaoSimplificada(id, texto).onEach { res ->
+                    when (res) {
+                        is ResultWrapper.Loading -> Unit
+                        is ResultWrapper.Success -> {
+                            _uiState.value = _uiState.value.copy(
+                                simplificandoId = null,
+                                exames = _uiState.value.exames.map {
+                                    if (it.id == id) it.copy(preparacaoSimplificada = texto) else it
+                                }
+                            )
+                        }
+                        is ResultWrapper.Error -> {
+                            _uiState.value = _uiState.value.copy(
+                                simplificandoId = null,
+                                erroSimplificacao = res.message ?: "Não foi possível guardar a versão simplificada."
+                            )
+                        }
+                    }
+                }.launchIn(viewModelScope)
+            } catch (cancelamento: CancellationException) {
+                throw cancelamento
+            } catch (_: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    simplificandoId = null,
+                    erroSimplificacao = "Não foi possível simplificar as instruções agora. Verifique a ligação à internet e tente novamente."
+                )
+            }
+        }
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,6 +56,8 @@ import pt.upcacare.app.ui.theme.UpcaBackground
 import pt.upcacare.app.ui.theme.UpcaBlue
 import pt.upcacare.app.ui.theme.UpcaBlueSoft
 import pt.upcacare.app.ui.theme.UpcaBorder
+import pt.upcacare.app.ui.theme.UpcaBrandBlue
+import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTitle
 
 @Composable
@@ -64,18 +67,20 @@ fun AssistenteView(
 ) {
     val viewModel: AssistenteViewModel = hiltViewModel()
     val mensagens by viewModel.mensagens.collectAsState()
+    val aResponder by viewModel.aResponder.collectAsState()
     val listState = rememberLazyListState()
     var pergunta by rememberSaveable { mutableStateOf("") }
 
-    LaunchedEffect(mensagens.size) {
-        if (mensagens.isNotEmpty()) {
-            listState.animateScrollToItem(mensagens.lastIndex)
+    LaunchedEffect(mensagens.size, aResponder) {
+        val total = mensagens.size + if (aResponder) 1 else 0
+        if (total > 0) {
+            listState.animateScrollToItem(total - 1)
         }
     }
 
     val enviar = {
         val atual = pergunta.trim()
-        if (atual.isNotEmpty()) {
+        if (atual.isNotEmpty() && !aResponder) {
             viewModel.enviar(atual)
             pergunta = ""
         }
@@ -96,7 +101,7 @@ fun AssistenteView(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "Responde com base nos seus dados registados. Não substitui aconselhamento médico.",
+                "Responde com base nos seus dados registados (com apoio de IA). Não substitui aconselhamento médico.",
                 style = MaterialTheme.typography.bodySmall,
                 color = UpcaBlue,
                 modifier = Modifier.weight(1f)
@@ -120,6 +125,11 @@ fun AssistenteView(
             items(mensagens, key = { it.id }) { mensagem ->
                 BolhaMensagem(mensagem = mensagem, onAtalho = onAtalho)
             }
+            if (aResponder) {
+                item(key = "a_responder") {
+                    BolhaAProcessar()
+                }
+            }
         }
 
         // Sugestões rápidas
@@ -130,11 +140,11 @@ fun AssistenteView(
             items(SUGESTOES_ASSISTENTE) { sugestao ->
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color.White,
+                    color = UpcaSurface,
                     border = BorderStroke(1.dp, UpcaBorder),
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { viewModel.enviar(sugestao) }
+                        .clickable(enabled = !aResponder) { viewModel.enviar(sugestao, usarAtalhoLocal = true) }
                 ) {
                     Text(
                         text = sugestao,
@@ -152,7 +162,7 @@ fun AssistenteView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color.White)
+                .background(UpcaSurface)
                 .navigationBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -163,20 +173,21 @@ fun AssistenteView(
                 onValueChange = { pergunta = it.take(300) },
                 placeholder = { Text("Pergunte sobre os seus dados…") },
                 singleLine = true,
+                enabled = !aResponder,
                 shape = UpcaControlShape,
                 colors = upcaTextFieldColors(),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { enviar() }),
                 modifier = Modifier.weight(1f)
             )
-            val podeEnviar = pergunta.isNotBlank()
+            val podeEnviar = pergunta.isNotBlank() && !aResponder
             IconButton(
                 onClick = enviar,
                 enabled = podeEnviar,
                 modifier = Modifier
                     .size(48.dp)
                     .background(
-                        if (podeEnviar) UpcaBlue else UpcaBlue.copy(alpha = 0.35f),
+                        if (podeEnviar) UpcaBrandBlue else UpcaBrandBlue.copy(alpha = 0.35f),
                         UpcaControlShape
                     )
             ) {
@@ -209,7 +220,7 @@ private fun BolhaMensagem(
     ) {
         Surface(
             shape = forma,
-            color = if (mensagem.doUtilizador) UpcaBlue else Color.White,
+            color = if (mensagem.doUtilizador) UpcaBrandBlue else UpcaSurface,
             border = if (mensagem.doUtilizador) null else BorderStroke(1.dp, UpcaBorder),
             modifier = Modifier.widthIn(max = 310.dp)
         ) {
@@ -217,6 +228,14 @@ private fun BolhaMensagem(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (mensagem.geradaPorIa && !mensagem.doUtilizador) {
+                    Text(
+                        text = "Assistente IA",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = UpcaBlue
+                    )
+                }
                 Text(
                     text = mensagem.texto,
                     fontSize = 14.sp,
@@ -247,6 +266,37 @@ private fun BolhaMensagem(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BolhaAProcessar() {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.Start
+    ) {
+        Surface(
+            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 16.dp),
+            color = UpcaSurface,
+            border = BorderStroke(1.dp, UpcaBorder)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = UpcaBlue
+                )
+                Text(
+                    text = "A pensar…",
+                    fontSize = 14.sp,
+                    color = UpcaTitle
+                )
             }
         }
     }

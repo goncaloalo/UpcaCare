@@ -9,6 +9,7 @@ data class Exame(
     var dataHora: Timestamp? = null,
     var local: String? = null,
     var preparacao: String? = null,
+    var preparacaoSimplificada: String? = null,
     var estado: String? = "agendado",
     // Indica se o exame tem pelo menos um aviso (mantido por compatibilidade com versões anteriores)
     var lembrete: Boolean = false,

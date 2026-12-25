@@ -44,8 +44,14 @@ data class DadosAssistente(
 
 data class RespostaAssistente(
     val texto: String,
-    val atalho: AtalhoAssistente? = null
+    val atalho: AtalhoAssistente? = null,
+    val reconhecida: Boolean = true
 )
+
+internal fun atalhoDeNome(nome: String?): AtalhoAssistente? =
+    nome?.trim()?.uppercase(Locale.ROOT)?.let { chave ->
+        AtalhoAssistente.entries.firstOrNull { it.name == chave }
+    }
 
 internal val SUGESTOES_ASSISTENTE = listOf(
     "Tomas de hoje",
@@ -89,6 +95,18 @@ private fun contemAlgum(texto: String, vararg termos: String): Boolean =
         else texto.split(' ').any { it == termo || (termo.length >= 5 && it.startsWith(termo)) }
     }
 
+private val TERMOS_CLINICOS_RESTRITOS = arrayOf(
+    "dor no peito", "falta de ar", "desmaio", "emergencia", "urgencia",
+    "posso tomar", "devo tomar", "dobrar dose", "aumentar dose", "diminuir dose",
+    "trocar medicamento", "diagnostico", "sintoma", "febre", "efeito secundario",
+    "efeitos secundarios", "overdose", "tomei demais", "reacao alergica"
+)
+
+internal fun ehPerguntaClinicaRestrita(pergunta: String): Boolean {
+    val texto = normalizar(pergunta)
+    return texto.isNotBlank() && contemAlgum(texto, *TERMOS_CLINICOS_RESTRITOS)
+}
+
 internal fun responderPergunta(
     pergunta: String,
     dados: DadosAssistente,
@@ -101,14 +119,7 @@ internal fun responderPergunta(
     }
 
     // Segurança clínica: nunca faz diagnósticos nem altera doses
-    if (contemAlgum(
-            texto,
-            "dor no peito", "falta de ar", "desmaio", "emergencia", "urgencia",
-            "posso tomar", "devo tomar", "dobrar dose", "aumentar dose", "diminuir dose",
-            "trocar medicamento", "diagnostico", "sintoma", "febre", "efeito secundario",
-            "efeitos secundarios", "overdose", "tomei demais", "reacao alergica"
-        )
-    ) {
+    if (contemAlgum(texto, *TERMOS_CLINICOS_RESTRITOS)) {
         return RespostaAssistente(
             "Não posso fazer diagnósticos, recomendar medicamentos nem ajustar doses.\n\n" +
                 "• Para dúvidas sobre medicação ou sintomas, fale com o seu médico ou farmacêutico.\n" +
@@ -254,8 +265,29 @@ internal fun responderPergunta(
         return responderTomasHoje(tomasAtivas, nomesMed, agora, formatoHora)
     }
 
+    // Exames com jejum
+    if (contemAlgum(texto, "jejum")) {
+        val comJejum = dados.exames
+            .filter {
+                it.estado == "agendado" &&
+                    (it.dataHora?.toDate()?.time ?: 0L) >= agora &&
+                    (normalizar(it.preparacao.orEmpty()).contains("jejum") ||
+                        normalizar(it.preparacaoSimplificada.orEmpty()).contains("jejum"))
+            }
+            .sortedBy { it.dataHora?.toDate()?.time }
+        if (comJejum.isEmpty()) {
+            return RespostaAssistente("Não tem exames futuros com indicação de jejum registada.", AtalhoAssistente.EXAMES)
+        }
+        val linhas = comJejum.take(5).joinToString("\n") { exame ->
+            val data = exame.dataHora?.toDate()?.let { formatoDataCompleta.format(it) } ?: "Sem data"
+            val textoPrep = exame.preparacaoSimplificada?.takeIf { it.isNotBlank() } ?: exame.preparacao.orEmpty()
+            "• ${exame.nome ?: "Exame"} — $data\n  $textoPrep"
+        }
+        return RespostaAssistente("Exames futuros com jejum (${comJejum.size}):\n$linhas", AtalhoAssistente.EXAMES)
+    }
+
     // Exames
-    if (contemAlgum(texto, "exame", "exames", "consulta", "consultas", "jejum", "preparacao")) {
+    if (contemAlgum(texto, "exame", "exames", "consulta", "consultas", "preparacao")) {
         val proximos = dados.exames
             .filter { it.estado == "agendado" && (it.dataHora?.toDate()?.time ?: 0L) >= agora }
             .sortedBy { it.dataHora?.toDate()?.time }
@@ -265,10 +297,35 @@ internal fun responderPergunta(
         val linhas = proximos.take(5).joinToString("\n") { exame ->
             val data = exame.dataHora?.toDate()?.let { formatoDataCompleta.format(it) } ?: "Sem data"
             val local = exame.local?.takeIf { it.isNotBlank() }?.let { "\n  Local: $it" } ?: ""
-            val prep = exame.preparacao?.takeIf { it.isNotBlank() }?.let { "\n  Preparação: $it" } ?: ""
+            val prepTexto = exame.preparacaoSimplificada?.takeIf { it.isNotBlank() } ?: exame.preparacao
+            val prep = prepTexto?.takeIf { it.isNotBlank() }?.let { "\n  Preparação: $it" } ?: ""
             "• ${exame.nome ?: "Exame"} — $data$local$prep"
         }
         return RespostaAssistente("Próximos exames (${proximos.size}):\n$linhas", AtalhoAssistente.EXAMES)
+    }
+
+    // Previsão de duração do stock
+    if (contemAlgum(texto, "quando acaba", "quantos dias", "dura o stock", "duracao do stock")) {
+        val horariosPorId = dados.medicamentos.associate { it.id to it.horarios.size }
+        val previsoes = dados.stock.mapNotNull { item ->
+            val disponivel = item.disponivel ?: return@mapNotNull null
+            val porDia = horariosPorId[item.id] ?: 0
+            if (porDia <= 0) return@mapNotNull null
+            val dias = disponivel / porDia
+            val rotuloDias = when (dias) {
+                0L -> "menos de 1 dia"
+                1L -> "~1 dia"
+                else -> "~$dias dias"
+            }
+            "• ${item.nome}: $disponivel doses ($rotuloDias, $porDia/dia)"
+        }
+        if (previsoes.isEmpty()) {
+            return RespostaAssistente(
+                "Não há medicamentos com stock e horários diários configurados para calcular a duração.",
+                AtalhoAssistente.STOCK
+            )
+        }
+        return RespostaAssistente("Estimativa de duração do stock:\n${previsoes.joinToString("\n")}", AtalhoAssistente.STOCK)
     }
 
     // Stock
@@ -379,13 +436,139 @@ internal fun responderPergunta(
     }
 
     return RespostaAssistente(
-        "Não percebi bem essa pergunta, mas posso consultar rapidamente os seus dados.\n" +
+        texto = "Não percebi bem essa pergunta, mas posso consultar rapidamente os seus dados.\n" +
             "Experimente perguntar sobre:\n" +
             "• Tomas de hoje ou de amanhã\n" +
             "• Próxima toma ou um medicamento específico\n" +
             "• Próximos exames e preparação\n" +
-            "• Stock baixo, receitas, alertas ou adesão"
+            "• Stock baixo, receitas, alertas ou adesão",
+        reconhecida = false
     )
+}
+
+internal fun construirContextoAssistente(
+    dados: DadosAssistente,
+    agora: Long = System.currentTimeMillis(),
+    fuso: TimeZone = TimeZone.getDefault()
+): String {
+    val localePt = Locale.forLanguageTag("pt-PT")
+    val formatoHora = SimpleDateFormat("HH:mm", localePt).apply { timeZone = fuso }
+    val formatoDataHora = SimpleDateFormat("dd/MM/yyyy HH:mm", localePt).apply { timeZone = fuso }
+    val nomesMed = dados.medicamentos.associate { it.id to it.nome }
+    val tomasAtivas = dados.tomas.filter {
+        it.estado != "cancelada" && it.prevista != null && nomesMed.containsKey(it.medicamentoId)
+    }
+
+    val linhas = mutableListOf<String>()
+    linhas += "Data e hora atual: ${formatoDataHora.format(Date(agora))}"
+    dados.nome?.takeIf { it.isNotBlank() }?.let { linhas += "Utente: $it" }
+
+    val ativos = dados.medicamentos.filter { it.ativo }
+    if (ativos.isEmpty()) {
+        linhas += "Medicamentos ativos: nenhum."
+    } else {
+        linhas += "Medicamentos ativos (${ativos.size}):"
+        ativos.take(20).forEach { med ->
+            val detalhes = listOfNotNull(
+                med.dosagem.takeIf { it.isNotBlank() },
+                med.principioAtivo.takeIf { it.isNotBlank() }?.let { "princípio ativo: $it" },
+                med.frequencia.takeIf { it.isNotBlank() },
+                med.horarios.takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "horários: $it" }
+            ).joinToString("; ")
+            linhas += if (detalhes.isBlank()) "- ${med.nome}" else "- ${med.nome} ($detalhes)"
+        }
+    }
+
+    val hoje = chaveDoDia(agora)
+    val tomasHoje = tomasAtivas.filter { chaveDoDia(it.prevista!!) == hoje }.sortedBy { it.prevista }
+    if (tomasHoje.isEmpty()) {
+        linhas += "Tomas de hoje: nenhuma prevista."
+    } else {
+        linhas += "Tomas de hoje (${tomasHoje.size}):"
+        tomasHoje.take(15).forEach { toma ->
+            val estado = when {
+                toma.estado == "realizada" -> "tomada"
+                toma.estado == "nao_realizada" || (toma.estado == "pendente" && toma.prevista!! < agora) -> "não tomada"
+                toma.estado == "pendente" && toma.adiada -> "adiada"
+                else -> "por confirmar"
+            }
+            linhas += "- ${formatoHora.format(Date(toma.prevista!!))} ${nomesMed.getValue(toma.medicamentoId)} [$estado]"
+        }
+    }
+
+    val calAmanha = Calendar.getInstance(fuso).apply {
+        timeInMillis = agora
+        add(Calendar.DAY_OF_MONTH, 1)
+    }
+    val chaveAmanha = chaveDoDia(calAmanha.timeInMillis)
+    val tomasAmanha = tomasAtivas.filter { chaveDoDia(it.prevista!!) == chaveAmanha }.sortedBy { it.prevista }
+    if (tomasAmanha.isNotEmpty()) {
+        linhas += "Tomas de amanhã (${tomasAmanha.size}):"
+        tomasAmanha.take(10).forEach { toma ->
+            linhas += "- ${formatoHora.format(Date(toma.prevista!!))} ${nomesMed.getValue(toma.medicamentoId)}"
+        }
+    }
+
+    val proximosExames = dados.exames
+        .filter { it.estado == "agendado" && (it.dataHora?.toDate()?.time ?: 0L) >= agora }
+        .sortedBy { it.dataHora?.toDate()?.time }
+    if (proximosExames.isEmpty()) {
+        linhas += "Próximos exames: nenhum agendado."
+    } else {
+        linhas += "Próximos exames (${proximosExames.size}):"
+        proximosExames.take(6).forEach { exame ->
+            val data = exame.dataHora?.toDate()?.let { formatoDataHora.format(it) } ?: "sem data"
+            val local = exame.local?.takeIf { it.isNotBlank() }?.let { " | Local: $it" } ?: ""
+            val prep = (exame.preparacaoSimplificada?.takeIf { it.isNotBlank() } ?: exame.preparacao)
+                ?.takeIf { it.isNotBlank() }
+                ?.replace('\n', ' ')
+                ?.take(220)
+                ?.let { " | Preparação: $it" }
+                ?: ""
+            linhas += "- ${exame.nome ?: "Exame"} em $data$local$prep"
+        }
+    }
+
+    val stockRegistado = dados.stock.filter { it.disponivel != null }
+    if (stockRegistado.isNotEmpty()) {
+        val horariosPorId = dados.medicamentos.associate { it.id to it.horarios.size }
+        linhas += "Stock:"
+        stockRegistado.take(15).forEach { item ->
+            val disp = item.disponivel ?: 0L
+            val porDia = horariosPorId[item.id] ?: 0
+            val duracao = if (porDia > 0) ", ~${disp / porDia} dias" else ""
+            val alerta = if (item.repor) " [STOCK BAIXO, limite ${item.limite}]" else ""
+            linhas += "- ${item.nome}: $disp doses$duracao$alerta"
+        }
+    }
+
+    val hojeLocal = diaLocalDe(agora, fuso)
+    val receitasRegistadas = dados.receitas.filter { it.validade != null }
+    if (receitasRegistadas.isNotEmpty()) {
+        linhas += "Receitas:"
+        receitasRegistadas.take(15).forEach { r ->
+            val estado = when (estadoReceita(r.validade, hojeLocal)) {
+                ValidadeReceita.EXPIRADA -> "expirada"
+                ValidadeReceita.A_EXPIRAR -> "a expirar"
+                else -> "válida"
+            }
+            linhas += "- ${r.nome}: $estado (${formatarDataReceita(r.validade!!)})"
+        }
+    }
+
+    val naoLidos = dados.alertas.filter { !it.lida }
+    if (naoLidos.isNotEmpty()) {
+        linhas += "Alertas por ler (${naoLidos.size}):"
+        naoLidos.take(6).forEach { linhas += "- ${it.mensagem}" }
+    }
+
+    val resumo7d = resumirAdesao(dados.tomas, PeriodoAdesao.SEMANA, agora, fuso)
+    resumo7d.adesao?.let { taxa ->
+        val pct = NumberFormat.getPercentInstance(localePt).format(taxa)
+        linhas += "Adesão (últimos 7 dias): $pct (${resumo7d.tomadas} tomadas, ${resumo7d.naoTomadas} não tomadas, ${resumo7d.semRegisto} sem registo)"
+    }
+
+    return linhas.joinToString("\n").take(5800)
 }
 
 private fun procurarMedicamento(textoNormalizado: String, medicamentos: List<Medicamento>): Medicamento? =
