@@ -119,21 +119,30 @@ fun HomeView(
             .padding(horizontal = 20.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                if (estado.nome != null) "Olá, ${estado.nome}!" else "Olá!",
-                style = MaterialTheme.typography.headlineSmall,
-                color = UpcaTitle
-            )
-            Text(
-                formatoData.format(Date()).replaceFirstChar { it.uppercase() },
-                style = MaterialTheme.typography.bodyMedium,
-                color = UpcaMuted
-            )
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            AtalhoPassos(onClick = onSaude)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    if (estado.nome != null) "Olá, ${estado.nome}!" else "Olá!",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = UpcaTitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    formatoData.format(Date()).replaceFirstChar { it.uppercase() },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = UpcaMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                AtalhoPassos(onClick = onSaude)
+            }
         }
 
         estado.erro?.let {

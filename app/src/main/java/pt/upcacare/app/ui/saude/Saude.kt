@@ -49,8 +49,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -138,6 +136,7 @@ import pt.upcacare.app.ui.saude.mensagemMotivacionalPassos
 import pt.upcacare.app.ui.saude.progressoObjetivo
 import pt.upcacare.app.ui.theme.UpcaBackground
 import pt.upcacare.app.ui.theme.UpcaBlue
+import pt.upcacare.app.ui.theme.UpcaBlueSoft
 import pt.upcacare.app.ui.theme.UpcaBorder
 import pt.upcacare.app.ui.theme.UpcaCareTheme
 import pt.upcacare.app.ui.theme.UpcaError
@@ -148,6 +147,7 @@ import pt.upcacare.app.ui.theme.UpcaSuccess
 import pt.upcacare.app.ui.theme.UpcaSuccessSoft
 import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTabsBackground
+import pt.upcacare.app.ui.theme.UpcaTeal
 import pt.upcacare.app.ui.theme.UpcaTitle
 import pt.upcacare.app.widget.PassosWidgetProvider
 import pt.upcacare.app.widget.WidgetPassos
@@ -155,15 +155,6 @@ import pt.upcacare.app.widget.WidgetPassos
 private const val PERMISSAO_PASSOS = "android.permission.health.READ_STEPS"
 private const val PERMISSAO_DISTANCIA = "android.permission.health.READ_DISTANCE"
 private const val PERMISSAO_SEGUNDO_PLANO = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
-
-// Paleta de vitalidade alinhada com o cartão/widget de passos
-private val CorVitalidadeCoral = Color(0xFFFF5A52)
-private val CorVitalidadeCoralSuave = Color(0xFFFF8268)
-private val CorVitalidadeBorgonha = Color(0xFF7C2526)
-private val CorPillEscuro = Color(0xFF0A0C10)
-private val CorPillBorda = Color(0x28FFFFFF)
-private val CorPillTextoSecundario = Color(0xFFA2AAB8)
-private val CorVitalidadeSucesso = Color(0xFF34D399)
 
 internal enum class JanelaPassos(val dias: Int, val rotulo: String) {
     SETE_DIAS(7, "7 dias"),
@@ -370,7 +361,7 @@ internal fun SaudeConteudo(
                 CircularProgressIndicator(
                     modifier = Modifier.size(26.dp),
                     strokeWidth = 3.dp,
-                    color = CorVitalidadeCoral
+                    color = UpcaBlue
                 )
                 Text(
                     "A ler a sua atividade de hoje…",
@@ -394,17 +385,16 @@ internal fun SaudeConteudo(
 }
 
 /**
- * Emblema geométrico de vitalidade (dois corações espelhados: borgonha em baixo e coral em cima),
- * alinhado com o widget de passos do ecrã principal.
+ * Emblema geométrico de duplo coração (espelhado) nas cores da UpcaCare.
  */
 @Composable
 internal fun IconeVitalidadePassos(
     modifier: Modifier = Modifier,
     objetivoAtingido: Boolean = false
 ) {
-    val corFrenteTopo = if (objetivoAtingido) Color(0xFF34D399) else CorVitalidadeCoral
-    val corFrenteBase = if (objetivoAtingido) Color(0xFF10B981) else Color(0xFFFF4640)
-    val corTras = if (objetivoAtingido) Color(0xFF14533C) else CorVitalidadeBorgonha
+    val corFrenteTopo = if (objetivoAtingido) UpcaSuccess else UpcaBlue
+    val corFrenteBase = if (objetivoAtingido) UpcaTeal else UpcaBlue
+    val corTras = if (objetivoAtingido) UpcaSuccess.copy(alpha = 0.35f) else UpcaBlue.copy(alpha = 0.35f)
 
     Canvas(modifier = modifier) {
         val sx = size.width / 48f
@@ -455,11 +445,11 @@ private fun PainelPassosHero(
     )
     val percentagem = calcularPercentagemObjetivo(passos, objetivo)
     val atingido = passos >= objetivo && objetivo > 0
-    val corAnelInicio = if (atingido) UpcaSuccess else CorVitalidadeCoral
-    val corAnelFim = if (atingido) CorVitalidadeSucesso else CorVitalidadeCoralSuave
-    val corTrilha = UpcaTabsBackground
-    val corBadgeTexto = if (atingido) UpcaSuccess else CorVitalidadeCoral
-    val corBadgeFundo = if (atingido) UpcaSuccessSoft else CorVitalidadeCoral.copy(alpha = 0.14f)
+    val corAnelInicio = if (atingido) UpcaSuccess else UpcaBlue
+    val corAnelFim = if (atingido) UpcaTeal else UpcaTeal
+    val corTrilha = UpcaBlueSoft
+    val corBadgeTexto = if (atingido) UpcaSuccess else UpcaBlue
+    val corBadgeFundo = if (atingido) UpcaSuccessSoft else UpcaBlueSoft
 
     val metrosReais = estado.metrosHoje
     val distanciaTexto = if (metrosReais != null) {
@@ -533,7 +523,7 @@ private fun PainelPassosHero(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(18.dp),
                                 strokeWidth = 2.dp,
-                                color = CorVitalidadeCoral
+                                color = UpcaBlue
                             )
                         } else {
                             Icon(
@@ -702,8 +692,8 @@ private fun CartaoRitmoHoje(blocos: List<PeriodoDiaPassos>) {
                 pico?.let {
                     UpcaStatusBadge(
                         text = "Pico: ${it.rotulo}",
-                        textColor = CorVitalidadeCoral,
-                        containerColor = CorVitalidadeCoral.copy(alpha = 0.14f)
+                        textColor = UpcaBlue,
+                        containerColor = UpcaBlueSoft
                     )
                 }
             }
@@ -718,8 +708,8 @@ private fun CartaoRitmoHoje(blocos: List<PeriodoDiaPassos>) {
                     val ehPico = pico != null && bloco.rotulo == pico.rotulo && bloco.passos > 0L
                     val corBarra = when {
                         bloco.passos == 0L -> UpcaTabsBackground
-                        ehPico -> CorVitalidadeCoral
-                        else -> UpcaBlue.copy(alpha = 0.72f)
+                        ehPico -> UpcaBlue
+                        else -> UpcaTeal.copy(alpha = 0.72f)
                     }
                     Column(
                         modifier = Modifier.weight(1f),
@@ -730,7 +720,7 @@ private fun CartaoRitmoHoje(blocos: List<PeriodoDiaPassos>) {
                             text = if (bloco.passos > 0L) formatarNumeroPassos(bloco.passos) else "0",
                             fontSize = 11.sp,
                             fontWeight = if (ehPico) FontWeight.Bold else FontWeight.Medium,
-                            color = if (ehPico) CorVitalidadeCoral else UpcaTitle,
+                            color = if (ehPico) UpcaBlue else UpcaTitle,
                             maxLines = 1
                         )
                         Box(
@@ -795,7 +785,7 @@ private fun CartaoHistoricoPassos(
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
-                        color = CorVitalidadeCoral
+                        color = UpcaBlue
                     )
                 }
             }
@@ -839,8 +829,8 @@ private fun CartaoHistoricoPassos(
                             Column(horizontalAlignment = Alignment.End) {
                                 UpcaStatusBadge(
                                     text = "$pct% da meta",
-                                    textColor = if (atingido) UpcaSuccess else CorVitalidadeCoral,
-                                    containerColor = if (atingido) UpcaSuccessSoft else CorVitalidadeCoral.copy(alpha = 0.14f)
+                                    textColor = if (atingido) UpcaSuccess else UpcaBlue,
+                                    containerColor = if (atingido) UpcaSuccessSoft else UpcaBlueSoft
                                 )
                                 Text(
                                     formatarDistanciaKm(estimarDistanciaMetros(p), estimada = true),
@@ -967,7 +957,7 @@ private fun GraficoBarrasPassos(
     onSelecionarDia: (Int) -> Unit
 ) {
     val corSucesso = UpcaSuccess
-    val corCoral = CorVitalidadeCoral
+    val corPadrao = UpcaBlue
     val corVazio = UpcaTabsBackground
     val corLinhaMeta = UpcaMuted.copy(alpha = 0.55f)
     val corSelecao = UpcaTitle
@@ -1020,7 +1010,7 @@ private fun GraficoBarrasPassos(
                     val corBase = when {
                         passos == 0L -> corVazio
                         atingido -> corSucesso
-                        else -> corCoral
+                        else -> corPadrao
                     }
                     val corFinal = if (selecionado || passos == 0L) corBase else corBase.copy(alpha = 0.62f)
                     val alturaBarra = if (passos == 0L) {
@@ -1222,10 +1212,10 @@ private fun DialogoObjetivoPassos(
                                 onClick = { texto = sugestao.passos.toString() },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (selecionado) CorVitalidadeCoral.copy(alpha = 0.14f) else UpcaFieldBackground,
+                                color = if (selecionado) UpcaBlueSoft else UpcaFieldBackground,
                                 border = BorderStroke(
                                     width = if (selecionado) 1.5.dp else 1.dp,
-                                    color = if (selecionado) CorVitalidadeCoral else UpcaBorder
+                                    color = if (selecionado) UpcaBlue else UpcaBorder
                                 )
                             ) {
                                 Column(
@@ -1236,7 +1226,7 @@ private fun DialogoObjetivoPassos(
                                         formatarNumeroPassos(sugestao.passos.toLong()),
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (selecionado) CorVitalidadeCoral else UpcaTitle
+                                        color = if (selecionado) UpcaBlue else UpcaTitle
                                     )
                                     Text(
                                         sugestao.rotulo,
@@ -1278,8 +1268,8 @@ private fun DialogoObjetivoPassos(
 }
 
 /**
- * Cartão compacto em cápsula na página inicial (inspirado no widget do ecrã principal),
- * com o emblema coral de vitalidade, contador `passos/objetivo` e anel de progresso.
+ * Cápsula compacta no canto superior direito da página inicial, inspirada no design do widget
+ * de passos e adaptada às cores (Claro/Escuro) da UpcaCare.
  */
 @RequiresApi(34)
 @Composable
@@ -1325,16 +1315,9 @@ internal fun AtalhoPassosConteudo(
     modifier: Modifier = Modifier
 ) {
     val passosAtuais = (passos ?: 0L).coerceAtLeast(0L)
-    val progresso = if (passos != null) progressoObjetivo(passosAtuais, objetivo) else 0f
-    val progressoAnimado by animateFloatAsState(
-        targetValue = progresso,
-        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
-        label = "atalhoPassosProgresso"
-    )
     val atingido = passos != null && passosAtuais >= objetivo && objetivo > 0
-    val percentagem = if (passos != null) calcularPercentagemObjetivo(passosAtuais, objetivo) else 0
-    val corAnel = if (atingido) CorVitalidadeSucesso else CorVitalidadeCoral
-    val corTrilhaAnel = Color(0x2EFFFFFF)
+    val corFundo = if (atingido) UpcaSuccessSoft else UpcaSurface
+    val corBorda = if (atingido) UpcaSuccess.copy(alpha = 0.35f) else UpcaBorder
 
     val descricaoAcessibilidade = if (passos != null) {
         "${formatarPassosCompacto(passosAtuais)} de ${formatarPassosCompacto(objetivo.toLong())} passos hoje. Abrir atividade."
@@ -1344,36 +1327,29 @@ internal fun AtalhoPassosConteudo(
 
     Surface(
         onClick = onClick,
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics { contentDescription = descricaoAcessibilidade },
-        shape = RoundedCornerShape(28.dp),
-        color = CorPillEscuro,
-        border = BorderStroke(1.dp, CorPillBorda),
+        modifier = modifier.semantics { contentDescription = descricaoAcessibilidade },
+        shape = RoundedCornerShape(22.dp),
+        color = corFundo,
+        border = BorderStroke(1.dp, corBorda),
         tonalElevation = 0.dp
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IconeVitalidadePassos(
-                modifier = Modifier.size(42.dp),
+                modifier = Modifier.size(30.dp),
                 objetivoAtingido = atingido
             )
 
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = buildAnnotatedString {
                         withStyle(
                             SpanStyle(
-                                color = Color.White,
-                                fontSize = 26.sp,
+                                color = if (atingido) UpcaSuccess else UpcaTitle,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFeatureSettings = "tnum"
                             )
@@ -1382,8 +1358,8 @@ internal fun AtalhoPassosConteudo(
                         }
                         withStyle(
                             SpanStyle(
-                                color = CorPillTextoSecundario,
-                                fontSize = 14.sp,
+                                color = UpcaMuted,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Normal,
                                 fontFeatureSettings = "tnum"
                             )
@@ -1392,72 +1368,18 @@ internal fun AtalhoPassosConteudo(
                         }
                     },
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false
                 )
                 Text(
                     text = when {
-                        !temPermissao && passos == null -> "Passos · Ligar Health Connect"
-                        atingido -> "Passos · Objetivo atingido"
+                        !temPermissao && passos == null -> "Passos"
+                        atingido -> "Passos ✓"
                         else -> "Passos"
                     },
-                    color = if (atingido) CorVitalidadeSucesso else CorPillTextoSecundario,
-                    fontSize = 13.sp,
+                    color = if (atingido) UpcaSuccess else UpcaMuted,
+                    fontSize = 11.sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                if (passos != null) {
-                    Box(
-                        modifier = Modifier.size(36.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(Modifier.fillMaxSize()) {
-                            val espessura = 3.dp.toPx()
-                            drawArc(
-                                color = corTrilhaAnel,
-                                startAngle = 0f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                style = Stroke(width = espessura)
-                            )
-                            if (progressoAnimado > 0f) {
-                                drawArc(
-                                    color = corAnel,
-                                    startAngle = -90f,
-                                    sweepAngle = progressoAnimado * 360f,
-                                    useCenter = false,
-                                    style = Stroke(width = espessura, cap = StrokeCap.Round)
-                                )
-                            }
-                        }
-                        if (atingido) {
-                            Icon(
-                                Icons.Filled.Check,
-                                contentDescription = null,
-                                tint = CorVitalidadeSucesso,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        } else {
-                            Text(
-                                text = "${percentagem.coerceAtMost(99)}%",
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = CorPillTextoSecundario,
-                    modifier = Modifier.size(20.dp)
+                    softWrap = false
                 )
             }
         }
