@@ -138,224 +138,29 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
     var aGuardar by remember { mutableStateOf(false) }
     var erro by remember { mutableStateOf<String?>(null) }
     var pesquisa by rememberSaveable { mutableStateOf("") }
-    val listaFiltrada = remember(lista, pesquisa) {
-        val termo = pesquisa.trim()
-        if (termo.isEmpty()) lista
-        else lista.filter {
-            it.nome.contains(termo, ignoreCase = true) ||
-                it.principioAtivo.contains(termo, ignoreCase = true)
-        }
-    }
 
-    Column(
+    MedicamentosListaConteudo(
+        lista = lista,
+        pesquisa = pesquisa,
+        onPesquisaChange = { pesquisa = it.take(80) },
+        temSessao = viewModel.temSessao,
+        aGuardar = aGuardar,
+        sincronizacao = sincronizacao,
+        erro = erro ?: registo?.erro,
+        versaoFotos = versaoFotos,
+        lerFoto = { medId -> viewModel.lerFoto(medId) },
+        onAdicionar = onAdicionar,
+        onAbrirNaoSincronizados = { verNaoSincronizados = true },
+        onSelecionarMedicamento = { medicamento ->
+            selecionadoId = medicamento.id
+            tomaPendenteId = null
+            aRegistarIndependente = false
+        },
+        onExcluirMedicamento = { medicamento ->
+            excluirId = medicamento.id
+        },
         modifier = modifier
-            .fillMaxSize()
-            .background(UpcaBackground)
-            .imePadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        UpcaPrimaryButton(
-            onClick = onAdicionar,
-            enabled = viewModel.temSessao,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Default.Add, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Adicionar medicamento", fontWeight = FontWeight.Medium)
-        }
-
-        (erro ?: registo?.erro)?.let { mensagem ->
-            UpcaCard(containerColor = UpcaErrorSoft, borderColor = UpcaError.copy(alpha = 0.25f)) {
-                Text(
-                    mensagem,
-                    color = UpcaError,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(14.dp)
-                )
-            }
-        }
-
-        if (sincronizacao.pendentes.isNotEmpty()) {
-            val quantidade = sincronizacao.pendentes.size
-            val textoPendentes = if (quantidade == 1) {
-                "1 registo de toma a aguardar sincronização."
-            } else {
-                "$quantidade registos de toma a aguardar sincronização."
-            }
-            UpcaCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(role = Role.Button) { verNaoSincronizados = true },
-                containerColor = UpcaBlueSoft,
-                borderColor = UpcaBlue.copy(alpha = 0.25f)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(textoPendentes, color = UpcaBlue, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                        Text("Toque para ver detalhes", color = UpcaBlue.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
-                    }
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = UpcaBlue)
-                }
-            }
-        }
-        if (sincronizacao.falhas.isNotEmpty()) {
-            val quantidade = sincronizacao.falhas.size
-            val textoFalhas = if (quantidade == 1) {
-                "1 registo de toma não foi sincronizado."
-            } else {
-                "$quantidade registos de toma não foram sincronizados."
-            }
-            UpcaCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(role = Role.Button) { verNaoSincronizados = true },
-                containerColor = UpcaErrorSoft,
-                borderColor = UpcaError.copy(alpha = 0.25f)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(textoFalhas, color = UpcaError, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                        Text("Toque para ver detalhes", color = UpcaError.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
-                    }
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = UpcaError)
-                }
-            }
-        }
-
-        if (lista.isNotEmpty()) {
-            OutlinedTextField(
-                value = pesquisa,
-                onValueChange = { pesquisa = it.take(80) },
-                placeholder = { Text("Pesquisar medicamento ou princípio ativo") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = UpcaMuted) },
-                trailingIcon = {
-                    if (pesquisa.isNotEmpty()) {
-                        IconButton(onClick = { pesquisa = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = "Limpar pesquisa")
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = UpcaControlShape,
-                colors = upcaTextFieldColors(),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (lista.isNotEmpty() && listaFiltrada.isEmpty()) {
-                item {
-                    UpcaCard(Modifier.fillMaxWidth()) {
-                        Text(
-                            "Nenhum medicamento encontrado para \"${pesquisa.trim()}\".",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = UpcaMuted,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                }
-            }
-            items(listaFiltrada, key = { it.id }) { medicamento ->
-                val miniatura by produceState<Bitmap?>(null, medicamento.id, versaoFotos) {
-                    value = withContext(Dispatchers.IO) {
-                        try {
-                            viewModel.lerFoto(medicamento.id)
-                        } catch (cancelamento: CancellationException) {
-                            throw cancelamento
-                        } catch (_: Exception) {
-                            null
-                        }
-                    }
-                }
-                val resumoDias = formatarRegraDias(medicamento.diasSemana, medicamento.intervaloDias)
-                val resumo = listOfNotNull(
-                    medicamento.dosagem.takeIf { it.isNotBlank() },
-                    medicamento.frequencia.takeIf { it.isNotBlank() },
-                    medicamento.horarios.takeIf { it.isNotEmpty() }?.joinToString(", "),
-                    resumoDias
-                ).joinToString(" · ")
-                UpcaCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(role = Role.Button) {
-                            selecionadoId = medicamento.id
-                            tomaPendenteId = null
-                            aRegistarIndependente = false
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        val imagem = miniatura
-                        if (imagem != null) {
-                            Image(
-                                bitmap = imagem.asImageBitmap(),
-                                contentDescription = "Fotografia de ${medicamento.nome}",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                            )
-                        } else {
-                            UpcaIconBadge(
-                                icon = Icons.Filled.Favorite,
-                                tint = UpcaBlue,
-                                containerColor = UpcaBlueSoft
-                            )
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                medicamento.nome,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = UpcaTitle
-                            )
-                            if (resumo.isNotBlank()) {
-                                Text(
-                                    resumo,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = UpcaMuted
-                                )
-                            }
-                        }
-                        IconButton(
-                            enabled = viewModel.temSessao && !aGuardar,
-                            onClick = { excluirId = medicamento.id }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Excluir ${medicamento.nome}",
-                                tint = UpcaError
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    )
 
     val medicamentoParaEditar = lista.firstOrNull { it.id == editarId }
     if (medicamentoParaEditar != null) {
@@ -672,6 +477,239 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
         )
+    }
+}
+
+@Composable
+internal fun MedicamentosListaConteudo(
+    lista: List<Medicamento>,
+    pesquisa: String,
+    onPesquisaChange: (String) -> Unit,
+    temSessao: Boolean,
+    aGuardar: Boolean,
+    sincronizacao: SincronizacaoTomas = SincronizacaoTomas(),
+    erro: String? = null,
+    versaoFotos: Int = 0,
+    lerFoto: suspend (String) -> Bitmap? = { null },
+    onAdicionar: () -> Unit = {},
+    onAbrirNaoSincronizados: () -> Unit = {},
+    onSelecionarMedicamento: (Medicamento) -> Unit = {},
+    onExcluirMedicamento: (Medicamento) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val listaFiltrada = remember(lista, pesquisa) {
+        val termo = pesquisa.trim()
+        if (termo.isEmpty()) lista
+        else lista.filter {
+            it.nome.contains(termo, ignoreCase = true) ||
+                it.principioAtivo.contains(termo, ignoreCase = true)
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(UpcaBackground)
+            .imePadding()
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        UpcaPrimaryButton(
+            onClick = onAdicionar,
+            enabled = temSessao,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Adicionar medicamento", fontWeight = FontWeight.Medium)
+        }
+
+        erro?.let { mensagem ->
+            UpcaCard(containerColor = UpcaErrorSoft, borderColor = UpcaError.copy(alpha = 0.25f)) {
+                Text(
+                    mensagem,
+                    color = UpcaError,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+        }
+
+        if (sincronizacao.pendentes.isNotEmpty()) {
+            val quantidade = sincronizacao.pendentes.size
+            val textoPendentes = if (quantidade == 1) {
+                "1 registo de toma a aguardar sincronização."
+            } else {
+                "$quantidade registos de toma a aguardar sincronização."
+            }
+            UpcaCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(role = Role.Button, onClick = onAbrirNaoSincronizados),
+                containerColor = UpcaBlueSoft,
+                borderColor = UpcaBlue.copy(alpha = 0.25f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(textoPendentes, color = UpcaBlue, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        Text("Toque para ver detalhes", color = UpcaBlue.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = UpcaBlue)
+                }
+            }
+        }
+        if (sincronizacao.falhas.isNotEmpty()) {
+            val quantidade = sincronizacao.falhas.size
+            val textoFalhas = if (quantidade == 1) {
+                "1 registo de toma não foi sincronizado."
+            } else {
+                "$quantidade registos de toma não foram sincronizados."
+            }
+            UpcaCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(role = Role.Button, onClick = onAbrirNaoSincronizados),
+                containerColor = UpcaErrorSoft,
+                borderColor = UpcaError.copy(alpha = 0.25f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(textoFalhas, color = UpcaError, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        Text("Toque para ver detalhes", color = UpcaError.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = UpcaError)
+                }
+            }
+        }
+
+        if (lista.isNotEmpty()) {
+            OutlinedTextField(
+                value = pesquisa,
+                onValueChange = { onPesquisaChange(it.take(80)) },
+                placeholder = { Text("Pesquisar medicamento ou princípio ativo") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = UpcaMuted) },
+                trailingIcon = {
+                    if (pesquisa.isNotEmpty()) {
+                        IconButton(onClick = { onPesquisaChange("") }) {
+                            Icon(Icons.Default.Close, contentDescription = "Limpar pesquisa")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = UpcaControlShape,
+                colors = upcaTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (lista.isNotEmpty() && listaFiltrada.isEmpty()) {
+                item {
+                    UpcaCard(Modifier.fillMaxWidth()) {
+                        Text(
+                            "Nenhum medicamento encontrado para \"${pesquisa.trim()}\".",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = UpcaMuted,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            }
+            items(listaFiltrada, key = { it.id }) { medicamento ->
+                val miniatura by produceState<Bitmap?>(null, medicamento.id, versaoFotos) {
+                    value = withContext(Dispatchers.IO) {
+                        try {
+                            lerFoto(medicamento.id)
+                        } catch (cancelamento: CancellationException) {
+                            throw cancelamento
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                }
+                val resumoDias = formatarRegraDias(medicamento.diasSemana, medicamento.intervaloDias)
+                val resumo = listOfNotNull(
+                    medicamento.dosagem.takeIf { it.isNotBlank() },
+                    medicamento.frequencia.takeIf { it.isNotBlank() },
+                    medicamento.horarios.takeIf { it.isNotEmpty() }?.joinToString(", "),
+                    resumoDias
+                ).joinToString(" · ")
+                UpcaCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(role = Role.Button) { onSelecionarMedicamento(medicamento) }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        val imagem = miniatura
+                        if (imagem != null) {
+                            Image(
+                                bitmap = imagem.asImageBitmap(),
+                                contentDescription = "Fotografia de ${medicamento.nome}",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            )
+                        } else {
+                            UpcaIconBadge(
+                                icon = Icons.Filled.Favorite,
+                                tint = UpcaBlue,
+                                containerColor = UpcaBlueSoft
+                            )
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                medicamento.nome,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = UpcaTitle
+                            )
+                            if (resumo.isNotBlank()) {
+                                Text(
+                                    resumo,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = UpcaMuted
+                                )
+                            }
+                        }
+                        IconButton(
+                            enabled = temSessao && !aGuardar,
+                            onClick = { onExcluirMedicamento(medicamento) }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Excluir ${medicamento.nome}",
+                                tint = UpcaError
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
