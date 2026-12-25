@@ -1,5 +1,9 @@
 package pt.upcacare.app.ui.assistente
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,9 +26,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,17 +46,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import kotlinx.coroutines.delay
 import pt.upcacare.app.ui.components.UpcaControlShape
 import pt.upcacare.app.ui.components.upcaTextFieldColors
 import pt.upcacare.app.ui.theme.UpcaBackground
@@ -57,6 +72,8 @@ import pt.upcacare.app.ui.theme.UpcaBlue
 import pt.upcacare.app.ui.theme.UpcaBlueSoft
 import pt.upcacare.app.ui.theme.UpcaBorder
 import pt.upcacare.app.ui.theme.UpcaBrandBlue
+import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSuccess
 import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTitle
 
@@ -207,6 +224,16 @@ private fun BolhaMensagem(
     mensagem: MensagemAssistente,
     onAtalho: (AtalhoAssistente) -> Unit
 ) {
+    val context = LocalContext.current
+    var copiado by remember(mensagem.id) { mutableStateOf(false) }
+
+    LaunchedEffect(copiado) {
+        if (copiado) {
+            delay(2_000L)
+            copiado = false
+        }
+    }
+
     val alinhamento = if (mensagem.doUtilizador) Alignment.End else Alignment.Start
     val forma = if (mensagem.doUtilizador) {
         RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp)
@@ -216,7 +243,8 @@ private fun BolhaMensagem(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = alinhamento
+        horizontalAlignment = alinhamento,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Surface(
             shape = forma,
@@ -236,12 +264,14 @@ private fun BolhaMensagem(
                         color = UpcaBlue
                     )
                 }
-                Text(
-                    text = mensagem.texto,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = if (mensagem.doUtilizador) Color.White else UpcaTitle
-                )
+                SelectionContainer {
+                    Text(
+                        text = mensagem.texto,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = if (mensagem.doUtilizador) Color.White else UpcaTitle
+                    )
+                }
                 mensagem.atalho?.let { atalho ->
                     Row(
                         modifier = Modifier
@@ -268,8 +298,91 @@ private fun BolhaMensagem(
                 }
             }
         }
+
+        if (!mensagem.doUtilizador) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 4.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Resposta UpcaCare", mensagem.texto))
+                            copiado = true
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (copiado) Icons.Default.Check else CopyIcon,
+                        contentDescription = if (copiado) "Copiado" else "Copiar mensagem",
+                        tint = if (copiado) UpcaSuccess else UpcaMuted,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = if (copiado) "Copiado" else "Copiar",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (copiado) UpcaSuccess else UpcaMuted
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, mensagem.texto)
+                            }
+                            runCatching { context.startActivity(Intent.createChooser(intent, "Partilhar resposta")) }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = "Partilhar mensagem",
+                        tint = UpcaMuted,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Partilhar",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = UpcaMuted
+                    )
+                }
+            }
+        }
     }
 }
+
+private val CopyIcon: ImageVector = ImageVector.Builder(
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f
+).apply {
+    addPath(
+        pathData = addPathNodes("M9 9h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2Z"),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    )
+    addPath(
+        pathData = addPathNodes("M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    )
+}.build()
 
 @Composable
 private fun BolhaAProcessar() {
