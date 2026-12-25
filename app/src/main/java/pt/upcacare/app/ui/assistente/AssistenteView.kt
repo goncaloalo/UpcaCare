@@ -144,7 +144,7 @@ fun AssistenteView(
                     border = BorderStroke(1.dp, UpcaBorder),
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable(enabled = !aResponder) { viewModel.enviar(sugestao) }
+                        .clickable(enabled = !aResponder) { viewModel.enviar(sugestao, usarAtalhoLocal = true) }
                 ) {
                     Text(
                         text = sugestao,

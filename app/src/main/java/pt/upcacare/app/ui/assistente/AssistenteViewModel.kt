@@ -102,18 +102,19 @@ class AssistenteViewModel @Inject constructor(
 
     private var ultimaInteracaoIaId: String? = null
 
-    fun enviar(perguntaRaw: String) {
+    fun enviar(perguntaRaw: String, usarAtalhoLocal: Boolean = false) {
         val pergunta = perguntaRaw.trim()
         if (pergunta.isEmpty() || _aResponder.value) return
 
         val dadosAtuais = dados.value
         val respostaLocal = responderPergunta(pergunta, dadosAtuais)
 
-        val usarIa = uid != null &&
+        // Os chips rápidos respondem instantaneamente offline; perguntas livres vão para a IA Gemini
+        // (com fallback automático para o motor local caso não haja sessão ou internet).
+        val usarIa = !usarAtalhoLocal &&
+            uid != null &&
             !dadosAtuais.aCarregar &&
-            dadosAtuais.erro == null &&
-            !ehPerguntaClinicaRestrita(pergunta) &&
-            !respostaLocal.reconhecida
+            dadosAtuais.erro == null
 
         if (!usarIa) {
             _mensagens.update { lista ->
