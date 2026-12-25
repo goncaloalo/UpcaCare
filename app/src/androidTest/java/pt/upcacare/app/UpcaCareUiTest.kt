@@ -10,6 +10,8 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -276,7 +278,7 @@ class UpcaCareUiTest {
 
         composeRule.onNodeWithText("Registar sinal vital").assertIsDisplayed()
         composeRule.onNodeWithText("Média (7 dias)").assertIsDisplayed()
-        composeRule.onNodeWithText("Normal").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Normal").onFirst().assertIsDisplayed()
         composeRule.onNode(listaVertical).performScrollToNode(hasText("Em repouso"))
         composeRule.onNodeWithText("Em repouso").assertIsDisplayed()
 
