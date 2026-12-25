@@ -2,6 +2,7 @@ package pt.upcacare.app.ui.medicamentos
 
 import android.content.Context
 import pt.upcacare.app.repositories.EstadoRegistoToma
+import pt.upcacare.app.repositories.FalhaSincronizacaoToma
 import androidx.lifecycle.ViewModel
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.functions.FirebaseFunctions
@@ -24,7 +25,7 @@ class MedicamentosViewModel @Inject constructor(
     private val repositorio: MedicamentosRepository,
     private val infomedSugestoes: InfomedSugestoes,
     private val auth: FirebaseAuth,
-    @ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context
 ) : ViewModel() {
     private val utenteId = auth.currentUser?.uid
     val temSessao = utenteId != null
@@ -114,6 +115,18 @@ class MedicamentosViewModel @Inject constructor(
 
     suspend fun excluir(medicamento: Medicamento) {
         repositorio.excluir(sessaoAtual(), medicamento.id)
+    }
+
+    internal fun descartarFalhaSincronizacao(workId: String) {
+        RegistoTomaPendente.descartarFalha(context, sessaoAtual(), workId)
+    }
+
+    internal fun descartarTodasFalhasSincronizacao(workIds: Collection<String>) {
+        RegistoTomaPendente.descartarTodasFalhas(context, sessaoAtual(), workIds)
+    }
+
+    internal suspend fun retentarSincronizacao(falha: FalhaSincronizacaoToma) {
+        RegistoTomaPendente.retentar(context, sessaoAtual(), falha)
     }
 
     private fun sessaoAtual(): String {

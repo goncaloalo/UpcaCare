@@ -92,6 +92,19 @@ object NotificacoesHelper {
     }
 
     // Android 14+: a permissão de ecrã inteiro pode ter de ser dada nas definições da aplicação.
+    private fun chaveNotificacoesAtivas(uid: String) = "notificacoes_ativas_$uid"
+
+    fun notificacoesAtivas(context: Context, uid: String): Boolean =
+        context.getSharedPreferences(PREFS_NOTIFICACOES, Context.MODE_PRIVATE)
+            .getBoolean(chaveNotificacoesAtivas(uid), true)
+
+    fun definirNotificacoesAtivas(context: Context, uid: String, ativas: Boolean) {
+        context.getSharedPreferences(PREFS_NOTIFICACOES, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(chaveNotificacoesAtivas(uid), ativas)
+            .apply()
+    }
+
     private fun chaveSobreposicao(uid: String) = "sobreposicao_alarme_$uid"
 
     fun sobreposicaoAtiva(context: Context, uid: String): Boolean =

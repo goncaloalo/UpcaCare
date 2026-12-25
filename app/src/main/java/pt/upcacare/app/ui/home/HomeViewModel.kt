@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.tasks.await
 import pt.upcacare.app.models.Exame
+import pt.upcacare.app.repositories.EstadoRegistoToma
 import pt.upcacare.app.repositories.ExameRepository
 import pt.upcacare.app.repositories.MedicamentosRepository
 import pt.upcacare.app.repositories.NotificacoesRepository
@@ -94,6 +95,17 @@ class HomeViewModel @Inject constructor(
 
     suspend fun atualizarEstadoToma(toma: TomaDeHoje, realizada: Boolean) {
         val utente = sessaoAtual()
+        // Tomas ainda pendentes usam a fila offline do WorkManager, tal como em Medicamentos e nas notificações.
+        if (toma.estado == "pendente") {
+            RegistoTomaPendente.guardar(
+                context = context,
+                uid = utente,
+                tomaPendenteId = toma.id,
+                estado = if (realizada) EstadoRegistoToma.REALIZADA else EstadoRegistoToma.NAO_REALIZADA,
+                medicamentoId = toma.medicamentoId
+            )
+            return
+        }
         val novoEstado = if (realizada) "realizada" else "nao_realizada"
         val user = db.collection("users").document(utente)
         val tomaRef = user.collection("tomas").document(toma.id)

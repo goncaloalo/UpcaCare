@@ -1,17 +1,17 @@
 package pt.upcacare.app.repositories
 
-import kotlinx.coroutines.tasks.await
-import com.google.firebase.firestore.Source
-import com.google.firebase.firestore.FirebaseFirestore
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.DateFormat
 import java.util.Date
@@ -29,7 +29,12 @@ class AlarmeTomaReceiver : BroadcastReceiver() {
                 if (FirebaseAuth.getInstance().currentUser?.uid != uid ||
                     RegistoTomaPendente.aguardaSincronizacao(context, uid, tomaId)
                 ) return@launch
-                if (!notificacoesAtivas(uid)) return@launch
+                if (!NotificacoesHelper.notificacoesAtivas(context, uid)) return@launch
+                if (!notificacoesAtivas(uid)) {
+                    NotificacoesHelper.definirNotificacoesAtivas(context, uid, false)
+                    NotificacoesHelper.definirSobreposicaoAtiva(context, uid, false)
+                    return@launch
+                }
                 NotificacoesHelper.mostrarToma(context, uid, tomaId, nome, hora, "Hora da toma", mensagem)
                 if (NotificacoesHelper.sobreposicaoAtiva(context, uid) && Settings.canDrawOverlays(context)) {
                     runCatching { context.startActivity(NotificacoesHelper.intentAlarme(context, uid, tomaId, nome, hora, false)) }
