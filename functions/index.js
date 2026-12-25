@@ -13,14 +13,57 @@ const {
 
 const apiKey = defineSecret("MYHEALTHBOX_API_KEY");
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
-const GEMINI_MODEL = "gemini-helium";
-const GEMINI_REQUEST_OPTIONS = {
-  timeout_ms: 20_000,
-  retries: { strategy: "none" }
-};
+const MODELOS_GEMINI = [
+  { model: "gemini-helium", thinkingLevel: "minimal", timeoutMs: 8_000 },
+  { model: "gemini-3.5-flash-lite", thinkingLevel: "minimal", timeoutMs: 10_000 },
+  { model: "gemini-4-hydrogen", thinkingLevel: "low", timeoutMs: 12_000 }
+];
 
 function criarClienteGemini() {
   return new GoogleGenAI({ apiKey: geminiApiKey.value().trim() });
+}
+
+function deveTentarProximoModelo(erro) {
+  const status = statusDeErroGemini(erro);
+  if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
+    return true;
+  }
+  const nome = String(erro?.name || "");
+  const msg = String(erro?.message || "").toLowerCase();
+  return nome.includes("Timeout") || msg.includes("timed out") || msg.includes("high demand");
+}
+
+async function criarInteracaoComFallback(client, baseParams, etiqueta) {
+  let ultimoErro;
+  for (let i = 0; i < MODELOS_GEMINI.length; i++) {
+    const cfg = MODELOS_GEMINI[i];
+    try {
+      return await client.interactions.create(
+        {
+          ...baseParams,
+          model: cfg.model,
+          automatic_continuation: false,
+          generation_config: {
+            ...(baseParams.generation_config || {}),
+            thinking_level: cfg.thinkingLevel
+          }
+        },
+        {
+          timeout_ms: cfg.timeoutMs,
+          retries: { strategy: "none" }
+        }
+      );
+    } catch (erro) {
+      ultimoErro = erro;
+      const status = statusDeErroGemini(erro);
+      console.error(`${etiqueta} [${cfg.model}] error:`, status, erro?.message || erro);
+      if (i < MODELOS_GEMINI.length - 1 && deveTentarProximoModelo(erro)) {
+        continue;
+      }
+      throw erro;
+    }
+  }
+  throw ultimoErro;
 }
 
 // Cache limitada em memória para evitar chamadas repetidas em instâncias quentes.
@@ -158,24 +201,21 @@ exports.simplificarPreparacaoExame = onCall({
   let texto;
   try {
     const client = criarClienteGemini();
-    const interaction = await client.interactions.create(
+    const interaction = await criarInteracaoComFallback(
+      client,
       {
-        model: GEMINI_MODEL,
         system_instruction: promptSistema,
         input: promptUtilizador,
         store: false,
-        automatic_continuation: false,
         generation_config: {
-          thinking_level: "minimal",
           max_output_tokens: 1024
         }
       },
-      GEMINI_REQUEST_OPTIONS
+      "simplificarPreparacaoExame"
     );
     texto = interaction.output_text?.trim();
   } catch (erro) {
     const status = statusDeErroGemini(erro);
-    console.error("simplificarPreparacaoExame Gemini error:", status, erro?.message || erro);
     if (status === 402 || status === 429) {
       throw new HttpsError("resource-exhausted", "Limite de simplificações atingido. Tente mais tarde.");
     }
@@ -222,12 +262,11 @@ exports.perguntarAssistente = onCall({
 
   const client = criarClienteGemini();
   const chamarGemini = previousId =>
-    client.interactions.create(
+    criarInteracaoComFallback(
+      client,
       {
-        model: GEMINI_MODEL,
         system_instruction: promptSistema,
         input: entrada,
-        automatic_continuation: false,
         ...(previousId ? { previous_interaction_id: previousId } : {}),
         response_format: {
           type: "text",
@@ -235,11 +274,10 @@ exports.perguntarAssistente = onCall({
           schema: SCHEMA_RESPOSTA_ASSISTENTE
         },
         generation_config: {
-          thinking_level: "minimal",
           max_output_tokens: 1024
         }
       },
-      GEMINI_REQUEST_OPTIONS
+      "perguntarAssistente"
     );
 
   let interaction;
