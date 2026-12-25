@@ -19,7 +19,7 @@ import pt.upcacare.app.MainActivity
 
 object NotificacoesHelper {
     private const val CANAL_ID = "upcacare-lembretes"
-    private const val CANAL_TOMAS_ID = "upcacare-tomas"
+    private const val CANAL_TOMAS_ID = "upcacare-tomas-alarme"
     private const val CANAL_TOMAS_BANNER_ID = "upcacare-tomas-banner"
     private const val PREFS_NOTIFICACOES = "preferencias_notificacoes"
     const val EXTRA_UTENTE_ID = "toma_utente_id"
@@ -37,6 +37,7 @@ object NotificacoesHelper {
             ).apply { description = "Lembretes de tomas, alertas de toma pendente e exames" }
             val gestor = context.getSystemService(NotificationManager::class.java)
             gestor.createNotificationChannel(canal)
+            gestor.deleteNotificationChannel("upcacare-tomas") // canal antigo, sem som de alarme
             gestor.createNotificationChannel(
                 NotificationChannel(
                     CANAL_TOMAS_ID,
@@ -45,6 +46,13 @@ object NotificacoesHelper {
                 ).apply {
                     description = "Aviso grande para tomar o medicamento, com as opções Tomei, Adiar e Não tomei"
                     enableVibration(true)
+                    setSound(
+                        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                 }
             )
@@ -77,8 +85,8 @@ object NotificacoesHelper {
         gestor.activeNotifications
             .filter {
                 (it.notification.channelId == CANAL_TOMAS_ID ||
-                    it.notification.channelId == CANAL_TOMAS_BANNER_ID) &&
-                    it.id !in idsPendentes
+                        it.notification.channelId == CANAL_TOMAS_BANNER_ID) &&
+                        it.id !in idsPendentes
             }
             .forEach { gestor.cancel(it.id) }
     }
@@ -112,7 +120,7 @@ object NotificacoesHelper {
 
     fun podeUsarEcraInteiro(context: Context): Boolean =
         Build.VERSION.SDK_INT < 34 ||
-            context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+                context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
     fun intentAlarme(
         context: Context, uid: String, tomaId: String, nome: String, hora: Long, abrirAdiar: Boolean
@@ -180,7 +188,15 @@ object NotificacoesHelper {
         if (usarSobreposicao || ecraDesbloqueado) {
             notificacaoBuilder.setFullScreenIntent(abrirAlarme(false, 1), true)
         }
+        if (usarSobreposicao && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            notificacaoBuilder.setSound(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                android.media.AudioManager.STREAM_ALARM
+            )
+        }
         val notificacao = notificacaoBuilder.build()
+        // Com a sobreposição ligada, o som repete como um despertador até o utente responder
+        if (usarSobreposicao) notificacao.flags = notificacao.flags or android.app.Notification.FLAG_INSISTENT
         try {
             NotificationManagerCompat.from(context).notify(id, notificacao)
         } catch (_: SecurityException) {
@@ -189,8 +205,8 @@ object NotificacoesHelper {
 
     fun temPermissao(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
 
     fun mostrar(context: Context, id: Int, titulo: String, texto: String) {
         if (!temPermissao(context)) return

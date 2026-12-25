@@ -1,5 +1,7 @@
 package pt.upcacare.app.ui.home
 
+import android.os.Build
+import pt.upcacare.app.AtalhoPassos
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -88,7 +90,8 @@ fun HomeView(
     onAlertas: () -> Unit = {},
     onPerfil: () -> Unit = {},
     onStock: () -> Unit = {},
-    onReceitas: () -> Unit = {}
+    onReceitas: () -> Unit = {},
+    onSaude: () -> Unit = {}
 ) {
     val viewModel: HomeViewModel = hiltViewModel()
     val estado by viewModel.estado.collectAsState()
@@ -116,17 +119,26 @@ fun HomeView(
             .padding(horizontal = 20.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                if (estado.nome != null) "Olá, ${estado.nome}!" else "Olá!",
-                style = MaterialTheme.typography.headlineSmall,
-                color = UpcaTitle
-            )
-            Text(
-                formatoData.format(Date()).replaceFirstChar { it.uppercase() },
-                style = MaterialTheme.typography.bodyMedium,
-                color = UpcaMuted
-            )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    if (estado.nome != null) "Olá, ${estado.nome}!" else "Olá!",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = UpcaTitle
+                )
+                Text(
+                    formatoData.format(Date()).replaceFirstChar { it.uppercase() },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = UpcaMuted
+                )
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                AtalhoPassos(onClick = onSaude)
+            }
         }
 
         estado.erro?.let {

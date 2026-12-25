@@ -1,5 +1,13 @@
 package pt.upcacare.app.ui.exames
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
+import pt.upcacare.app.ui.theme.UpcaBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -313,6 +321,12 @@ private fun ExameCard(
     }
 }
 
+// Fica com o scroll que sobra quando a lista chega ao fim, para não arrastar o formulário
+private val prenderScroll = object : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = available
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = available
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExameFormDialog(
@@ -410,18 +424,28 @@ private fun ExameFormDialog(
                 }
                 if (uiState.lembrete) {
                     Text("Avisar-me antes do exame:", style = MaterialTheme.typography.labelLarge)
-                    OPCOES_LEMBRETE_EXAME.forEach { minutos ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { viewModel.alternarAviso(minutos) },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = minutos in uiState.lembretesMinutos,
-                                onCheckedChange = { viewModel.alternarAviso(minutos) }
-                            )
-                            Text(rotuloAntecedencia(minutos) + " antes", style = MaterialTheme.typography.bodyMedium)
+                    // Caixa com scroll próprio: o resto do formulário não se mexe
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 200.dp)
+                            .border(1.dp, UpcaBorder, UpcaControlShape)
+                            .nestedScroll(prenderScroll)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        OPCOES_LEMBRETE_EXAME.forEach { minutos ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { viewModel.alternarAviso(minutos) },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = minutos in uiState.lembretesMinutos,
+                                    onCheckedChange = { viewModel.alternarAviso(minutos) }
+                                )
+                                Text(rotuloAntecedencia(minutos) + " antes", style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                 }
