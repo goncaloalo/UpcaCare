@@ -147,9 +147,9 @@ class PassosWidgetWorker(context: Context, parametros: WorkerParameters) : Corou
 object WidgetPassos {
     private const val TRABALHO = "widget_passos"
     private const val ALTURA_EXPANDIDA_DP = 110
-    private val COR_SUBTITULO_PADRAO = Color.parseColor("#9BA3B0")
+    private val COR_SUBTITULO_PADRAO = Color.parseColor("#94A3B8")
     private val COR_OBJETIVO_ATINGIDO = Color.parseColor("#34D399")
-    private val COR_DESTAQUE_CORAL = Color.parseColor("#FF6B63")
+    private val COR_DESTAQUE_AZUL = Color.parseColor("#5FA3F5")
 
     fun iniciar(context: Context) {
         val app = context.applicationContext
@@ -240,7 +240,7 @@ object WidgetPassos {
             views.setTextViewText(R.id.widget_passos_percentagem, "$percentagem%")
             views.setTextColor(
                 R.id.widget_passos_percentagem,
-                if (atingido) COR_OBJETIVO_ATINGIDO else COR_DESTAQUE_CORAL
+                if (atingido) COR_OBJETIVO_ATINGIDO else COR_DESTAQUE_AZUL
             )
         }
 
