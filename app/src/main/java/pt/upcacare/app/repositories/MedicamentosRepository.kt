@@ -24,7 +24,9 @@ data class Medicamento(
     val frequencia: String = "",
     val horarios: List<String> = emptyList(),
     val dataInicio: Long? = null,
-    val dataFim: Long? = null
+    val dataFim: Long? = null,
+    val diasSemana: List<Int> = emptyList(),
+    val intervaloDias: Int = 1
 )
 
 data class Toma(
@@ -53,6 +55,13 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
             if (estado == "removido" || estado == "inativo") return@observarColecao null
             val nome = dados["nome"] as? String ?: return@observarColecao null
             val horarios = (dados["horarios"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+            val diasSemana = (dados["diasSemana"] as? List<*>)
+                ?.mapNotNull { (it as? Number)?.toInt() }
+                ?.filter { it in 1..7 }
+                ?.distinct()
+                ?.sorted()
+                ?: emptyList()
+            val intervaloDias = (dados["intervaloDias"] as? Number)?.toInt()?.coerceAtLeast(1) ?: 1
             Medicamento(
                 id = documento.id,
                 nome = nome,
@@ -62,7 +71,9 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
                 frequencia = dados["frequencia"] as? String ?: "",
                 horarios = horarios,
                 dataInicio = (dados["dataInicio"] as? Timestamp)?.toDate()?.time,
-                dataFim = (dados["dataFim"] as? Timestamp)?.toDate()?.time
+                dataFim = (dados["dataFim"] as? Timestamp)?.toDate()?.time,
+                diasSemana = diasSemana,
+                intervaloDias = intervaloDias
             )
         },
         observarColecao(utente(uid).collection("tomas")) { documento ->
@@ -94,12 +105,23 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
         frequencia: String,
         horarios: List<String>,
         dataInicio: Date,
-        dataFim: Date?
-    ) {
+        dataFim: Date?,
+        diasSemana: List<Int> = emptyList(),
+        intervaloDias: Int = 1
+    ): String {
+        val diasLimpos = diasSemana.filter { it in 1..7 }.distinct().sorted()
+        val intervaloLimpo = intervaloDias.coerceAtLeast(1)
         val user = utente(uid)
         val medRef = user.collection("medicamentos").document()
         val fuso = TimeZone.getDefault()
-        val datas = gerarDatasDasTomas(horarios, dataInicio, dataFim, fuso = fuso)
+        val datas = gerarDatasDasTomas(
+            horarios = horarios,
+            dataInicio = dataInicio,
+            dataFim = dataFim,
+            fuso = fuso,
+            diasSemana = diasLimpos,
+            intervaloDias = intervaloLimpo
+        )
         val batch = db.batch()
         batch.set(medRef, mapOf(
             "nome" to nome,
@@ -109,6 +131,8 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
             "horarios" to horarios,
             "dataInicio" to Timestamp(dataInicio),
             "dataFim" to dataFim?.let(::Timestamp),
+            "diasSemana" to diasLimpos,
+            "intervaloDias" to intervaloLimpo,
             "tomasGeradasAte" to datas.lastOrNull()?.let(::Timestamp),
             "fusoHorario" to fuso.id,
             "estado" to "ativo"
@@ -117,6 +141,7 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
             batch.set(user.collection("tomas").document(), tomaPendente(medRef.id, nome, data))
         }
         batch.commit().await()
+        return medRef.id
     }
 
     internal suspend fun sincronizarToma(
@@ -201,9 +226,16 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
                     val fim = atual.getTimestamp("dataFim")?.toDate()
                     val horarios = (atual.get("horarios") as? List<*>)?.filterIsInstance<String>().orEmpty()
                     val fuso = atual.getString("fusoHorario")?.let(TimeZone::getTimeZone) ?: TimeZone.getDefault()
+                    val diasSemana = (atual.get("diasSemana") as? List<*>)
+                        ?.mapNotNull { (it as? Number)?.toInt() }
+                        ?.filter { it in 1..7 }
+                        ?.distinct()
+                        ?.sorted()
+                        ?: emptyList()
+                    val intervaloDias = (atual.get("intervaloDias") as? Number)?.toInt()?.coerceAtLeast(1) ?: 1
                     val cursor = atual.getTimestamp("tomasGeradasAte")?.toDate()?.time
                     val datas = gerarDatasDasTomas(
-                        horarios, inicio, fim, agora, cursor?.plus(1) ?: agora, fuso
+                        horarios, inicio, fim, agora, cursor?.plus(1) ?: agora, fuso, diasSemana, intervaloDias
                     )
                     if (datas.isEmpty()) return@runTransaction false
 
@@ -249,8 +281,12 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
         principioAtivo: String,
         dosagem: String,
         frequencia: String,
-        horarios: List<String>
+        horarios: List<String>,
+        diasSemana: List<Int> = emptyList(),
+        intervaloDias: Int = 1
     ) {
+        val diasLimpos = diasSemana.filter { it in 1..7 }.distinct().sorted()
+        val intervaloLimpo = intervaloDias.coerceAtLeast(1)
         val user = utente(uid)
         val medRef = user.collection("medicamentos").document(medicamentoId)
         val agora = System.currentTimeMillis()
@@ -283,6 +319,8 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
                     "dosagem" to dosagem,
                     "frequencia" to frequencia,
                     "horarios" to horarios,
+                    "diasSemana" to diasLimpos,
+                    "intervaloDias" to intervaloLimpo,
                     "tomasGeradasAte" to null,
                     "revisaoTomas" to FieldValue.increment(1L)
                 )
@@ -367,13 +405,24 @@ internal fun encontrarDuplicado(
     }
 }
 
+private fun diaCalendarioUtc(millis: Long, fuso: TimeZone): Long {
+    val local = Calendar.getInstance(fuso).apply { timeInMillis = millis }
+    val utcMillis = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        clear()
+        set(local.get(Calendar.YEAR), local.get(Calendar.MONTH), local.get(Calendar.DAY_OF_MONTH))
+    }.timeInMillis
+    return utcMillis / 86_400_000L
+}
+
 internal fun gerarDatasDasTomas(
     horarios: List<String>,
     dataInicio: Date,
     dataFim: Date?,
     agoraMillis: Long = System.currentTimeMillis(),
     desdeMillis: Long = agoraMillis,
-    fuso: TimeZone = TimeZone.getDefault()
+    fuso: TimeZone = TimeZone.getDefault(),
+    diasSemana: List<Int> = emptyList(),
+    intervaloDias: Int = 1
 ): List<Date> {
     val horasMinutos = horarios.mapNotNull { horario ->
         val partes = horario.trim().split(":")
@@ -385,6 +434,10 @@ internal fun gerarDatasDasTomas(
     }.distinct()
 
     if (horasMinutos.isEmpty()) return emptyList()
+
+    val diasValidos = diasSemana.filter { it in 1..7 }.toSet()
+    val intervalo = intervaloDias.coerceAtLeast(1)
+    val inicioDiaUtc = diaCalendarioUtc(dataInicio.time, fuso)
 
     val desde = maxOf(desdeMillis, dataInicio.time)
     val dia = Calendar.getInstance(fuso).apply {
@@ -405,16 +458,23 @@ internal fun gerarDatasDasTomas(
 
     val tomas = mutableListOf<Date>()
     while (dia.timeInMillis <= fim) {
-        val instantes = horasMinutos.map { (hora, minuto) ->
-            (dia.clone() as Calendar).apply {
-                set(Calendar.HOUR_OF_DAY, hora)
-                set(Calendar.MINUTE, minuto)
-            }.timeInMillis
-        }.distinct().sorted()
-        for (instante in instantes) {
-            if (instante in desde..fim) {
-                tomas.add(Date(instante))
-                if (tomas.size == TOMAS_POR_LOTE) return tomas
+        val diaIso = ((dia.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1
+        val diasDesdeInicio = diaCalendarioUtc(dia.timeInMillis, fuso) - inicioDiaUtc
+        val diaPermitido = (diasValidos.isEmpty() || diaIso in diasValidos) &&
+            (intervalo <= 1 || (diasDesdeInicio >= 0L && diasDesdeInicio % intervalo == 0L))
+
+        if (diaPermitido) {
+            val instantes = horasMinutos.map { (hora, minuto) ->
+                (dia.clone() as Calendar).apply {
+                    set(Calendar.HOUR_OF_DAY, hora)
+                    set(Calendar.MINUTE, minuto)
+                }.timeInMillis
+            }.distinct().sorted()
+            for (instante in instantes) {
+                if (instante in desde..fim) {
+                    tomas.add(Date(instante))
+                    if (tomas.size == TOMAS_POR_LOTE) return tomas
+                }
             }
         }
         dia.add(Calendar.DAY_OF_MONTH, 1)
