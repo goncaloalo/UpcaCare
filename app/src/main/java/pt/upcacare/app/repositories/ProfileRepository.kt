@@ -1,5 +1,6 @@
 package pt.upcacare.app.repositories
 
+import android.content.Context
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
@@ -45,7 +46,7 @@ class ProfileRepository @Inject constructor(
             }
             emit(ResultWrapper.Success(user))
         } catch (e: Exception) {
-            emit(ResultWrapper.Error(e.localizedMessage ?: "Não foi possível carregar o perfil"))
+            emit(ResultWrapper.Error(AuthErrorMapper.mensagem(e, "Não foi possível carregar o perfil.")))
         }
     }.flowOn(Dispatchers.IO)
 
@@ -95,7 +96,93 @@ class ProfileRepository @Inject constructor(
             ).await()
             emit(ResultWrapper.Success(emailPendente))
         } catch (e: Exception) {
-            emit(ResultWrapper.Error(e.localizedMessage ?: "Não foi possível guardar as alterações"))
+            emit(ResultWrapper.Error(AuthErrorMapper.mensagem(e, "Não foi possível guardar as alterações.")))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun alterarPassword(passwordAtual: String, novaPassword: String): Flow<ResultWrapper<Unit>> = flow {
+        try {
+            emit(ResultWrapper.Loading())
+            val firebaseUser = auth.currentUser
+            if (firebaseUser == null) {
+                emit(ResultWrapper.Error("Sessão não iniciada."))
+                return@flow
+            }
+            val emailAtual = firebaseUser.email ?: ""
+            val credencial = EmailAuthProvider.getCredential(emailAtual, passwordAtual)
+            firebaseUser.reauthenticate(credencial).await()
+            firebaseUser.updatePassword(novaPassword).await()
+            db.collection("users").document(firebaseUser.uid).collection("auditoria").add(
+                mapOf(
+                    "dataHora" to FieldValue.serverTimestamp(),
+                    "acao" to "alterar password",
+                    "entidade" to "users",
+                    "idEntidade" to firebaseUser.uid
+                )
+            ).await()
+            emit(ResultWrapper.Success(Unit))
+        } catch (e: Exception) {
+            emit(ResultWrapper.Error(AuthErrorMapper.mensagem(e, "Não foi possível alterar a palavra-passe.")))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun eliminarConta(context: Context, passwordAtual: String): Flow<ResultWrapper<Unit>> = flow {
+        try {
+            emit(ResultWrapper.Loading())
+            val firebaseUser = auth.currentUser
+            if (firebaseUser == null) {
+                emit(ResultWrapper.Error("Sessão não iniciada."))
+                return@flow
+            }
+            val uid = firebaseUser.uid
+            val emailAtual = firebaseUser.email ?: ""
+            val credencial = EmailAuthProvider.getCredential(emailAtual, passwordAtual)
+            firebaseUser.reauthenticate(credencial).await()
+
+            val userRef = db.collection("users").document(uid)
+            // Respeita as regras de produção do Firestore: apaga o que é permitido e faz remoção lógica no restante.
+            for (sub in listOf("exames", "notificacoes", "preferenciasNotificacao")) {
+                runCatching {
+                    val docs = userRef.collection(sub).get().await().documents
+                    docs.chunked(450).forEach { lote ->
+                        val batch = db.batch()
+                        lote.forEach { batch.delete(it.reference) }
+                        batch.commit().await()
+                    }
+                }
+            }
+            runCatching {
+                val pendentes = userRef.collection("tomas").whereEqualTo("estado", "pendente").get().await().documents
+                pendentes.chunked(450).forEach { lote ->
+                    val batch = db.batch()
+                    lote.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
+            }
+            runCatching {
+                val meds = userRef.collection("medicamentos").get().await().documents
+                meds.chunked(450).forEach { lote ->
+                    val batch = db.batch()
+                    lote.forEach { batch.update(it.reference, "estado", "removido") }
+                    batch.commit().await()
+                }
+            }
+            runCatching { userRef.update("estado", "inativo").await() }
+            runCatching {
+                userRef.collection("auditoria").add(
+                    mapOf(
+                        "dataHora" to FieldValue.serverTimestamp(),
+                        "acao" to "eliminar conta",
+                        "entidade" to "users",
+                        "idEntidade" to uid
+                    )
+                ).await()
+            }
+            firebaseUser.delete().await()
+            SessaoHelper.limparDadosLocaisConta(context, uid)
+            emit(ResultWrapper.Success(Unit))
+        } catch (e: Exception) {
+            emit(ResultWrapper.Error(AuthErrorMapper.mensagem(e, "Não foi possível eliminar a conta.")))
         }
     }.flowOn(Dispatchers.IO)
 }

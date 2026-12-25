@@ -1,5 +1,6 @@
 package pt.upcacare.app.ui.login
 
+import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -15,7 +16,10 @@ data class LoginViewState(
     val email: String = "",
     val password: String = "",
     val isLoading: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val resetLoading: Boolean = false,
+    val resetMessage: String? = null,
+    val resetError: String? = null
 )
 
 @HiltViewModel
@@ -44,7 +48,7 @@ class LoginViewModel @Inject constructor(
             return
         }
 
-        loginRepository.login(_uiState.value.email.trim(), _uiState.value.password.trim()).onEach { result ->
+        loginRepository.login(_uiState.value.email.trim(), _uiState.value.password).onEach { result ->
             when (result) {
                 is ResultWrapper.Loading -> {
                     _uiState.value = _uiState.value.copy(isLoading = true, error = null)
@@ -56,7 +60,39 @@ class LoginViewModel @Inject constructor(
                 is ResultWrapper.Error -> {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        error = result.message ?: "Authentication failed."
+                        error = result.message ?: "Não foi possível iniciar sessão."
+                    )
+                }
+            }
+        }.launchIn(viewModelScope)
+    }
+
+    fun limparEstadoRecuperacao() {
+        _uiState.value = _uiState.value.copy(resetMessage = null, resetError = null)
+    }
+
+    fun enviarRecuperacaoPassword(email: String) {
+        val limpo = email.trim()
+        if (limpo.isBlank() || !Patterns.EMAIL_ADDRESS.matcher(limpo).matches()) {
+            _uiState.value = _uiState.value.copy(resetError = "Introduza um endereço de email válido.", resetMessage = null)
+            return
+        }
+        loginRepository.recuperarPassword(limpo).onEach { result ->
+            when (result) {
+                is ResultWrapper.Loading -> {
+                    _uiState.value = _uiState.value.copy(resetLoading = true, resetError = null, resetMessage = null)
+                }
+                is ResultWrapper.Success -> {
+                    _uiState.value = _uiState.value.copy(
+                        resetLoading = false,
+                        resetError = null,
+                        resetMessage = "Se existir uma conta associada a $limpo, enviámos um link para redefinir a palavra-passe."
+                    )
+                }
+                is ResultWrapper.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        resetLoading = false,
+                        resetError = result.message ?: "Não foi possível enviar o email de recuperação."
                     )
                 }
             }

@@ -24,7 +24,7 @@ class RegisterRepository @Inject constructor(
             val authResult = auth.createUserWithEmailAndPassword(user.email!!, password).await()
             val firebaseUser = authResult.user
             if (firebaseUser == null) {
-                emit(ResultWrapper.Error("User is null"))
+                emit(ResultWrapper.Error("Não foi possível criar a conta."))
                 return@flow
             }
 
@@ -48,7 +48,7 @@ class RegisterRepository @Inject constructor(
             ).await()
             emit(ResultWrapper.Success(firebaseUser))
         } catch (e: Exception) {
-            emit(ResultWrapper.Error(e.localizedMessage ?: "Registration failed"))
+            emit(ResultWrapper.Error(AuthErrorMapper.mensagem(e, "Não foi possível criar a conta.")))
         }
     }.flowOn(Dispatchers.IO)
 }

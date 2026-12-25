@@ -15,10 +15,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -67,15 +70,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import pt.upcacare.app.repositories.AtualizarTomasWorker
-import pt.upcacare.app.repositories.AuditoriaRepository
 import pt.upcacare.app.repositories.AlarmesTomas
 import pt.upcacare.app.repositories.NotificacoesHelper
 import pt.upcacare.app.repositories.NotificacoesWorker
+import pt.upcacare.app.repositories.SessaoHelper
 import pt.upcacare.app.ui.alertas.AlertasView
 import pt.upcacare.app.ui.assistente.AssistenteView
 import pt.upcacare.app.ui.assistente.AtalhoAssistente
@@ -98,6 +99,8 @@ import pt.upcacare.app.ui.theme.UpcaBorder
 import pt.upcacare.app.ui.theme.UpcaCareTheme
 import pt.upcacare.app.ui.theme.UpcaError
 import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSurface
+import pt.upcacare.app.ui.theme.UpcaTitle
 
 const val TAG = "UpcaCare"
 
@@ -135,10 +138,7 @@ class MainActivity : ComponentActivity() {
             val navController = rememberNavController()
             val pagerState = rememberPagerState(initialPage = 0) { ITENS_NAVEGACAO.size }
             val uiScope = rememberCoroutineScope()
-            var title by remember { mutableStateOf("UpcaCare") }
-            var isBaseScreen by remember { mutableStateOf(true) }
             var rotaComVoltar by rememberSaveable { mutableStateOf<String?>(null) }
-            var topBarActions by remember { mutableStateOf<@Composable () -> Unit>({}) }
             var acoesPrincipais by remember { mutableStateOf<@Composable () -> Unit>({}) }
 
             // Se já há sessão iniciada, arranca diretamente na Home
@@ -150,6 +150,59 @@ class MainActivity : ComponentActivity() {
             val rotaAtual = entradaAtual?.destination?.route
             val ecraAutenticacao = rotaAtual == Screen.Login.route || rotaAtual == Screen.Register.route
 
+            val title = remember(rotaAtual, pagerState.currentPage) {
+                when (rotaAtual) {
+                    Screen.Home.route -> when (pagerState.currentPage) {
+                        1 -> "Medicamentos"
+                        2 -> "Calendário"
+                        3 -> "Exames"
+                        4 -> "O meu perfil"
+                        else -> "UpcaCare"
+                    }
+                    "mais" -> "Mais"
+                    Screen.Assistente.route -> "Assistente virtual"
+                    Screen.Calendario.route -> "Calendário"
+                    Screen.Exames.route -> "Exames"
+                    Screen.Medicamentos.route -> "Medicamentos"
+                    Screen.AdicionarMedicamento.route -> "Adicionar medicamento"
+                    Screen.Alertas.route -> "Alertas e lembretes"
+                    Screen.Profile.route -> "O meu perfil"
+                    Screen.Login.route -> "Login"
+                    Screen.Register.route -> "Registo"
+                    else -> ferramentas.firstOrNull { "mais/${it.rota}" == rotaAtual }?.titulo ?: "UpcaCare"
+                }
+            }
+
+            val isBaseScreen = remember(rotaAtual, rotaComVoltar) {
+                when (rotaAtual) {
+                    Screen.Home.route, Screen.Calendario.route, Screen.Profile.route, Screen.Login.route -> true
+                    Screen.Exames.route -> rotaComVoltar != Screen.Exames.route
+                    Screen.Medicamentos.route -> rotaComVoltar != Screen.Medicamentos.route
+                    else -> false
+                }
+            }
+
+            val irParaLogin: () -> Unit = {
+                uiScope.launch {
+                    rotaComVoltar = null
+                    pagerState.scrollToPage(0)
+                    navController.navigate(Screen.Login.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            }
+
+            val realizarLogout: () -> Unit = {
+                uiScope.launch {
+                    SessaoHelper.terminarSessao(this@MainActivity)
+                    rotaComVoltar = null
+                    pagerState.scrollToPage(0)
+                    navController.navigate(Screen.Login.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            }
+
             UpcaCareTheme {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -160,7 +213,7 @@ class MainActivity : ComponentActivity() {
                             Column {
                                 HorizontalDivider(thickness = 1.dp, color = UpcaBorder)
                                 NavigationBar(
-                                    containerColor = Color.White,
+                                    containerColor = UpcaSurface,
                                     tonalElevation = 0.dp
                                 ) {
                                     ITENS_NAVEGACAO.forEachIndexed { index, item ->
@@ -216,7 +269,7 @@ class MainActivity : ComponentActivity() {
                                 title = title,
                                 isBaseScreen = isBaseScreen,
                                 showBrand = rotaAtual == Screen.Home.route && pagerState.currentPage == 0,
-                                actions = if (mostrarAcoesPrincipais) acoesPrincipais else topBarActions
+                                actions = if (mostrarAcoesPrincipais) acoesPrincipais else ({})
                             )
                         }
                     },
@@ -227,8 +280,6 @@ class MainActivity : ComponentActivity() {
                         modifier = if (ecraAutenticacao) Modifier else Modifier.padding(innerPadding)
                     ) {
                         composable(route = Screen.Home.route) {
-                            isBaseScreen = true
-                            title = "UpcaCare"
                             // Toque no widget dos passos: abre logo a página de detalhes
                             LaunchedEffect(Unit) {
                                 if (intent.getStringExtra("abrir_rota") == "mais/saude" && Firebase.auth.currentUser != null) {
@@ -247,109 +298,105 @@ class MainActivity : ComponentActivity() {
                             val pedirNotificacoes = rememberLauncherForActivityResult(
                                 ActivityResultContracts.RequestPermission()
                             ) { }
-                            // Android 14+: permissão para os avisos de toma aparecerem em ecrã inteiro
-                            var pedirEcraInteiro by remember { mutableStateOf(false) }
-                            // Permissão "aparecer sobre outras aplicações": o aviso abre como um despertador, mesmo com o telemóvel em uso
-                            var pedirSobrepor by remember { mutableStateOf(false) }
-                            // Android 12+: permissão para os alarmes tocarem à hora exata
-                            var pedirAlarmeExato by remember { mutableStateOf(false) }
+                            // Fluxo único de permissões necessárias para alarmes fiáveis (evita 3 diálogos seguidos)
+                            var permissoesDispensadas by rememberSaveable { mutableStateOf(false) }
+                            var faltaAlarmeExato by remember { mutableStateOf(false) }
+                            var faltaEcraInteiro by remember { mutableStateOf(false) }
+                            var faltaSobrepor by remember { mutableStateOf(false) }
                             LaunchedEffect(protecao.bloqueada) {
                                 if (protecao.bloqueada) return@LaunchedEffect
                                 val uid = Firebase.auth.currentUser?.uid
                                 val usarSobreposicao = uid == null || NotificacoesHelper.sobreposicaoAtiva(this@MainActivity, uid)
-                                if (!AlarmesTomas.podeAgendarExatos(this@MainActivity)) {
-                                    pedirAlarmeExato = true
-                                }
-                                if (usarSobreposicao) {
-                                    if (!NotificacoesHelper.podeUsarEcraInteiro(this@MainActivity)) {
-                                        pedirEcraInteiro = true
-                                    } else if (!Settings.canDrawOverlays(this@MainActivity)) {
-                                        pedirSobrepor = true
-                                    }
-                                }
+                                faltaAlarmeExato = !AlarmesTomas.podeAgendarExatos(this@MainActivity)
+                                faltaEcraInteiro = usarSobreposicao && !NotificacoesHelper.podeUsarEcraInteiro(this@MainActivity)
+                                faltaSobrepor = usarSobreposicao && !Settings.canDrawOverlays(this@MainActivity)
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                     !NotificacoesHelper.temPermissao(this@MainActivity)
                                 ) {
                                     pedirNotificacoes.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
                             }
-                            if (pedirAlarmeExato && !protecao.bloqueada) {
+                            val mostrarPermissoes = !protecao.bloqueada && !permissoesDispensadas &&
+                                (faltaAlarmeExato || faltaEcraInteiro || faltaSobrepor)
+                            if (mostrarPermissoes) {
                                 AlertDialog(
-                                    onDismissRequest = { pedirAlarmeExato = false },
-                                    title = { Text("Alarmes à hora certa") },
+                                    containerColor = UpcaSurface,
+                                    onDismissRequest = { permissoesDispensadas = true },
+                                    title = { Text("Configurar alarmes e avisos", color = UpcaTitle) },
                                     text = {
-                                        Text("Para o aviso do medicamento tocar à hora exata, permita \"Alarmes e lembretes\" à UpcaCare nas definições.")
-                                    },
-                                    confirmButton = {
-                                        Button(onClick = {
-                                            pedirAlarmeExato = false
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                                startActivity(
-                                                    Intent(
-                                                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                                                        Uri.parse("package:$packageName")
-                                                    )
-                                                )
-                                            }
-                                        }) { Text("Abrir definições") }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = { pedirAlarmeExato = false }) { Text("Agora não") }
-                                    }
-                                )
-                            }
-                            if (pedirEcraInteiro && !protecao.bloqueada) {
-                                AlertDialog(
-                                    onDismissRequest = {
-                                        pedirEcraInteiro = false
-                                        pedirSobrepor = !Settings.canDrawOverlays(this@MainActivity)
-                                    },
-                                    title = { Text("Avisos em ecrã inteiro") },
-                                    text = {
-                                        Text("Para o aviso do medicamento aparecer em ecrã inteiro, mesmo com o telemóvel bloqueado, permita \"Notificações em ecrã inteiro\" nas definições da aplicação.")
-                                    },
-                                    confirmButton = {
-                                        Button(onClick = {
-                                            pedirEcraInteiro = false
-                                            pedirSobrepor = !Settings.canDrawOverlays(this@MainActivity)
-                                            if (Build.VERSION.SDK_INT >= 34) {
-                                                startActivity(
-                                                    Intent(
-                                                        Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                                                        Uri.parse("package:$packageName")
-                                                    )
-                                                )
-                                            }
-                                        }) { Text("Abrir definições") }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = {
-                                            pedirEcraInteiro = false
-                                            pedirSobrepor = !Settings.canDrawOverlays(this@MainActivity)
-                                        }) { Text("Agora não") }
-                                    }
-                                )
-                            }
-                            if (pedirSobrepor && !protecao.bloqueada) {
-                                AlertDialog(
-                                    onDismissRequest = { pedirSobrepor = false },
-                                    title = { Text("Aviso como despertador") },
-                                    text = {
-                                        Text("Para o aviso do medicamento abrir sozinho, como um despertador, mesmo quando está a usar o telemóvel, permita \"Aparecer sobre outras aplicações\" à UpcaCare.")
-                                    },
-                                    confirmButton = {
-                                        Button(onClick = {
-                                            pedirSobrepor = false
-                                            startActivity(
-                                                Intent(
-                                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                                    Uri.parse("package:$packageName")
-                                                )
+                                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Text(
+                                                "Para os avisos de medicação tocarem à hora exata mesmo com o telemóvel bloqueado, ative as permissões em falta:",
+                                                color = UpcaMuted,
+                                                fontSize = 13.sp
                                             )
-                                        }) { Text("Abrir definições") }
+                                            if (faltaAlarmeExato && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                                        Text("Alarmes exatos", fontWeight = FontWeight.SemiBold, color = UpcaTitle, fontSize = 14.sp)
+                                                        Text("Tocar exatamente à hora da toma", color = UpcaMuted, fontSize = 12.sp)
+                                                    }
+                                                    TextButton(onClick = {
+                                                        startActivity(
+                                                            Intent(
+                                                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                                                Uri.parse("package:$packageName")
+                                                            )
+                                                        )
+                                                    }) { Text("Ativar", color = UpcaBlue, fontWeight = FontWeight.SemiBold) }
+                                                }
+                                            }
+                                            if (faltaEcraInteiro && Build.VERSION.SDK_INT >= 34) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                                        Text("Ecrã inteiro", fontWeight = FontWeight.SemiBold, color = UpcaTitle, fontSize = 14.sp)
+                                                        Text("Mostrar aviso sobre o ecrã bloqueado", color = UpcaMuted, fontSize = 12.sp)
+                                                    }
+                                                    TextButton(onClick = {
+                                                        startActivity(
+                                                            Intent(
+                                                                Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                                                Uri.parse("package:$packageName")
+                                                            )
+                                                        )
+                                                    }) { Text("Ativar", color = UpcaBlue, fontWeight = FontWeight.SemiBold) }
+                                                }
+                                            }
+                                            if (faltaSobrepor) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                                        Text("Aviso como despertador", fontWeight = FontWeight.SemiBold, color = UpcaTitle, fontSize = 14.sp)
+                                                        Text("Abrir mesmo com outras apps em uso", color = UpcaMuted, fontSize = 12.sp)
+                                                    }
+                                                    TextButton(onClick = {
+                                                        startActivity(
+                                                            Intent(
+                                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                                Uri.parse("package:$packageName")
+                                                            )
+                                                        )
+                                                    }) { Text("Ativar", color = UpcaBlue, fontWeight = FontWeight.SemiBold) }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    confirmButton = {
+                                        Button(onClick = { permissoesDispensadas = true }) { Text("Concluído") }
                                     },
                                     dismissButton = {
-                                        TextButton(onClick = { pedirSobrepor = false }) { Text("Agora não") }
+                                        TextButton(onClick = { permissoesDispensadas = true }) { Text("Agora não") }
                                     }
                                 )
                             }
@@ -414,39 +461,12 @@ class MainActivity : ComponentActivity() {
                                 acoesPrincipais = homeActions
                             }
                             LaunchedEffect(pagerState.currentPage) {
-                                isBaseScreen = true
-                                topBarActions = {}
-                                when (pagerState.currentPage) {
-                                    0 -> title = "UpcaCare"
-                                    1 -> {
-                                        title = "Medicamentos"
-                                        AtualizarTomasWorker.agendar(this@MainActivity)
-                                    }
-                                    2 -> title = "Calendário"
-                                    3 -> title = "Exames"
-                                    4 -> title = "O meu perfil"
+                                if (pagerState.currentPage == 1) {
+                                    AtualizarTomasWorker.agendar(this@MainActivity)
                                 }
                             }
                             BackHandler(enabled = pagerState.currentPage != 0) {
                                 uiScope.launch { pagerState.animateScrollToPage(0) }
-                            }
-                            val realizarLogout: () -> Unit = {
-                                uiScope.launch {
-                                    // RF03 – regista o logout na auditoria antes de terminar a sessão.
-                                    Firebase.auth.currentUser?.uid?.let { uid ->
-                                        withTimeoutOrNull(3000) {
-                                            AuditoriaRepository(FirebaseFirestore.getInstance())
-                                                .registar(uid, "logout", "users", uid)
-                                        }
-                                    }
-                                    Firebase.auth.signOut()
-                                    rotaComVoltar = null
-                                    pagerState.scrollToPage(0)
-                                    pt.upcacare.app.widget.WidgetTomas.limpar(this@MainActivity)
-                                    navController.navigate(Screen.Login.route) {
-                                        popUpTo(0) { inclusive = true }
-                                    }
-                                }
                             }
                             HorizontalPager(
                                 state = pagerState,
@@ -476,28 +496,19 @@ class MainActivity : ComponentActivity() {
                                     )
                                     2 -> CalendarioView()
                                     3 -> ExamesView()
-                                    4 -> ProfileView(onLogout = realizarLogout)
+                                    4 -> ProfileView(onLogout = realizarLogout, onContaEliminada = irParaLogin)
                                 }
                             }
                         }
                         composable("mais") {
-                            title = "Mais"
-                            isBaseScreen = false
-                            topBarActions = {}
                             Mais(protecao) { navController.navigate(it) }
                         }
                         ferramentas.forEach { ferramenta ->
                             composable("mais/" + ferramenta.rota) {
-                                title = ferramenta.titulo
-                                isBaseScreen = false
-                                topBarActions = {}
                                 ferramenta.conteudo()
                             }
                         }
                         composable(route = Screen.Assistente.route) {
-                            title = "Assistente virtual"
-                            isBaseScreen = false
-                            topBarActions = {}
                             AssistenteView(
                                 onAtalho = { atalho ->
                                     when (atalho) {
@@ -520,27 +531,15 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         composable(route = Screen.Calendario.route) {
-                            isBaseScreen = true
-                            title = "Calendário"
-                            topBarActions = {}
                             CalendarioView()
                         }
                         composable(route = Screen.Exames.route) {
-                            isBaseScreen = rotaComVoltar != Screen.Exames.route
-                            title = "Exames"
-                            topBarActions = {}
                             ExamesView()
                         }
                         composable(route = Screen.Medicamentos.route) {
-                            isBaseScreen = rotaComVoltar != Screen.Medicamentos.route
-                            title = "Medicamentos"
-                            topBarActions = {}
                             MedicamentosView(onAdicionar = { navController.navigate(Screen.AdicionarMedicamento.route) })
                         }
                         composable(route = Screen.AdicionarMedicamento.route) {
-                            isBaseScreen = false
-                            title = "Adicionar medicamento"
-                            topBarActions = {}
                             AdicionarMedicamentoView(
                                 onGuardado = {
                                     AtualizarTomasWorker.agendar(this@MainActivity)
@@ -549,48 +548,17 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         composable(route = Screen.Alertas.route) {
-                            isBaseScreen = false
-                            title = "Alertas e lembretes"
-                            topBarActions = {}
                             AlertasView()
                         }
                         composable(route = Screen.Profile.route) {
-                            isBaseScreen = true
-                            title = "O meu perfil"
-                            topBarActions = {}
-                            val scope = rememberCoroutineScope()
-                            ProfileView(
-                                onLogout = {
-                                    scope.launch {
-                                        // RF03 – regista o logout na auditoria antes de terminar a sessão.
-                                        Firebase.auth.currentUser?.uid?.let { uid ->
-                                            withTimeoutOrNull(3000) {
-                                                AuditoriaRepository(FirebaseFirestore.getInstance())
-                                                    .registar(uid, "logout", "users", uid)
-                                            }
-                                        }
-                                        Firebase.auth.signOut()
-                                        rotaComVoltar = null
-                                        pt.upcacare.app.widget.WidgetTomas.limpar(this@MainActivity)
-                                        navController.navigate(Screen.Login.route) {
-                                            popUpTo(0) { inclusive = true }
-                                        }
-                                    }
-                                }
-                            )
+                            ProfileView(onLogout = realizarLogout, onContaEliminada = irParaLogin)
                         }
                         composable(route = Screen.Login.route) {
-                            isBaseScreen = true
-                            title = "Login"
-                            topBarActions = {}
                             LoginView(
                                 navController = navController
                             )
                         }
                         composable(route = Screen.Register.route) {
-                            isBaseScreen = false
-                            title = "Registo"
-                            topBarActions = {}
                             RegisterView(
                                 navController = navController
                             )

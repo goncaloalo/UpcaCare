@@ -18,5 +18,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun auth(): FirebaseAuth = FirebaseAuth.getInstance()
+    fun auth(): FirebaseAuth = FirebaseAuth.getInstance().apply {
+        setLanguageCode("pt")
+    }
 }
