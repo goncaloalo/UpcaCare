@@ -1,10 +1,14 @@
 package pt.upcacare.app.ui.medicamentos
 
+import android.graphics.Bitmap
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,10 +17,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
@@ -28,6 +36,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,9 +49,12 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,13 +63,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import pt.upcacare.app.repositories.EstadoRegistoToma
 import pt.upcacare.app.repositories.FalhaSincronizacaoToma
 import pt.upcacare.app.repositories.Medicamento
@@ -68,6 +89,7 @@ import pt.upcacare.app.ui.components.UpcaControlShape
 import pt.upcacare.app.ui.components.UpcaIconBadge
 import pt.upcacare.app.ui.components.UpcaPrimaryButton
 import pt.upcacare.app.ui.components.UpcaSecondaryButton
+import pt.upcacare.app.ui.components.UpcaSmallShape
 import pt.upcacare.app.ui.components.upcaTextFieldColors
 import pt.upcacare.app.ui.theme.UpcaBackground
 import pt.upcacare.app.ui.theme.UpcaBlue
@@ -75,6 +97,7 @@ import pt.upcacare.app.ui.theme.UpcaBlueSoft
 import pt.upcacare.app.ui.theme.UpcaBorder
 import pt.upcacare.app.ui.theme.UpcaError
 import pt.upcacare.app.ui.theme.UpcaErrorSoft
+import pt.upcacare.app.ui.theme.UpcaFieldBackground
 import pt.upcacare.app.ui.theme.UpcaMuted
 import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTitle
@@ -89,10 +112,20 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
     val lista = registo?.medicamentos.orEmpty()
     val sincronizacao by viewModel.sincronizacao.collectAsState(initial = SincronizacaoTomas())
     val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     val formato = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
     val formatoData = remember { DateFormat.getDateInstance(DateFormat.SHORT) }
     val formatoHora = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+
+    var versaoFotos by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycle) {
+        val observador = LifecycleEventObserver { _, evento ->
+            if (evento == Lifecycle.Event.ON_RESUME) versaoFotos++
+        }
+        lifecycle.addObserver(observador)
+        onDispose { lifecycle.removeObserver(observador) }
+    }
 
     var selecionadoId by rememberSaveable { mutableStateOf<String?>(null) }
     var excluirId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -242,10 +275,23 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
             items(listaFiltrada, key = { it.id }) { medicamento ->
+                val miniatura by produceState<Bitmap?>(null, medicamento.id, versaoFotos) {
+                    value = withContext(Dispatchers.IO) {
+                        try {
+                            viewModel.lerFoto(medicamento.id)
+                        } catch (cancelamento: CancellationException) {
+                            throw cancelamento
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                }
+                val resumoDias = formatarRegraDias(medicamento.diasSemana, medicamento.intervaloDias)
                 val resumo = listOfNotNull(
                     medicamento.dosagem.takeIf { it.isNotBlank() },
                     medicamento.frequencia.takeIf { it.isNotBlank() },
-                    medicamento.horarios.takeIf { it.isNotEmpty() }?.joinToString(", ")
+                    medicamento.horarios.takeIf { it.isNotEmpty() }?.joinToString(", "),
+                    resumoDias
                 ).joinToString(" · ")
                 UpcaCard(
                     modifier = Modifier
@@ -264,11 +310,23 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        UpcaIconBadge(
-                            icon = Icons.Filled.Favorite,
-                            tint = UpcaBlue,
-                            containerColor = UpcaBlueSoft
-                        )
+                        val imagem = miniatura
+                        if (imagem != null) {
+                            Image(
+                                bitmap = imagem.asImageBitmap(),
+                                contentDescription = "Fotografia de ${medicamento.nome}",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            )
+                        } else {
+                            UpcaIconBadge(
+                                icon = Icons.Filled.Favorite,
+                                tint = UpcaBlue,
+                                containerColor = UpcaBlueSoft
+                            )
+                        }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 medicamento.nome,
@@ -305,12 +363,21 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
             medicamento = medicamentoParaEditar,
             aGuardar = aGuardar,
             onCancelar = { editarId = null },
-            onConfirmar = { nome, principioAtivo, dosagem, frequencia, horarios ->
+            onConfirmar = { nome, principioAtivo, dosagem, frequencia, horarios, diasSemana, intervaloDias ->
                 aGuardar = true
                 erro = null
                 scope.launch {
                     try {
-                        viewModel.editar(medicamentoParaEditar, nome, principioAtivo, dosagem, frequencia, horarios)
+                        viewModel.editar(
+                            medicamento = medicamentoParaEditar,
+                            nome = nome,
+                            principioAtivo = principioAtivo,
+                            dosagem = dosagem,
+                            frequencia = frequencia,
+                            horarios = horarios,
+                            diasSemana = diasSemana,
+                            intervaloDias = intervaloDias
+                        )
                         editarId = null
                     } catch (cancelamento: CancellationException) {
                         throw cancelamento
@@ -485,6 +552,8 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
             medicamentoSelecionado.dosagem.takeIf { it.isNotBlank() }?.let { "Dosagem: $it" },
             medicamentoSelecionado.frequencia.takeIf { it.isNotBlank() }?.let { "Frequência: $it" },
             medicamentoSelecionado.horarios.takeIf { it.isNotEmpty() }?.let { "Horários: ${it.joinToString(", ")}" },
+            formatarRegraDias(medicamentoSelecionado.diasSemana, medicamentoSelecionado.intervaloDias)
+                ?.let { "Dias: $it" },
             medicamentoSelecionado.dataInicio?.let { inicio ->
                 val fimTexto = medicamentoSelecionado.dataFim?.let { " até ${formatoData.format(Date(it))}" } ?: " (contínuo)"
                 "Início: ${formatoData.format(Date(inicio))}$fimTexto"
@@ -927,23 +996,73 @@ private fun DialogTomaIndependente(
 
 private val FORMATO_HORARIO = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
 
-// RF13 – editar medicamento (nome, princípio ativo, dosagem, frequência e horários).
+private val NOMES_DIAS_SEMANA = listOf(
+    1 to "Seg",
+    2 to "Ter",
+    3 to "Qua",
+    4 to "Qui",
+    5 to "Sex",
+    6 to "Sáb",
+    7 to "Dom"
+)
+
+private fun formatarRegraDias(diasSemana: List<Int>, intervaloDias: Int): String? {
+    val partes = mutableListOf<String>()
+    if (diasSemana.isNotEmpty()) {
+        val nomes = NOMES_DIAS_SEMANA.filter { it.first in diasSemana }.joinToString(", ") { it.second }
+        if (nomes.isNotEmpty()) partes.add(nomes)
+    }
+    if (intervaloDias > 1) {
+        partes.add("A cada $intervaloDias dias")
+    }
+    return partes.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+private enum class ModoEdicaoDias(val rotulo: String) {
+    TODOS("Todos os dias"),
+    SEMANA("Dias da semana"),
+    INTERVALO("A cada X dias")
+}
+
+// RF13 – editar medicamento (nome, princípio ativo, dosagem, frequência, horários e dias).
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DialogEditarMedicamento(
     medicamento: Medicamento,
     aGuardar: Boolean,
     onCancelar: () -> Unit,
-    onConfirmar: (String, String, String, String, List<String>) -> Unit
+    onConfirmar: (String, String, String, String, List<String>, List<Int>, Int) -> Unit
 ) {
     var nome by rememberSaveable(medicamento.id) { mutableStateOf(medicamento.nome) }
     var principioAtivo by rememberSaveable(medicamento.id) { mutableStateOf(medicamento.principioAtivo) }
     var dosagem by rememberSaveable(medicamento.id) { mutableStateOf(medicamento.dosagem) }
     var frequencia by rememberSaveable(medicamento.id) { mutableStateOf(medicamento.frequencia) }
     var horariosTexto by rememberSaveable(medicamento.id) { mutableStateOf(medicamento.horarios.joinToString(", ")) }
+    var modoDias by rememberSaveable(medicamento.id) {
+        mutableStateOf(
+            when {
+                medicamento.diasSemana.isNotEmpty() -> ModoEdicaoDias.SEMANA
+                medicamento.intervaloDias > 1 -> ModoEdicaoDias.INTERVALO
+                else -> ModoEdicaoDias.TODOS
+            }
+        )
+    }
+    var diasSemana by rememberSaveable(medicamento.id) { mutableStateOf(medicamento.diasSemana) }
+    var intervaloTexto by rememberSaveable(medicamento.id) {
+        mutableStateOf(medicamento.intervaloDias.coerceAtLeast(2).toString())
+    }
 
     val horarios = horariosTexto.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     val horariosValidos = horarios.all { FORMATO_HORARIO.matches(it) }
+    val erroDias = modoDias == ModoEdicaoDias.SEMANA && diasSemana.isEmpty()
+    val intervaloNum = intervaloTexto.trim().toIntOrNull()
+    val erroIntervalo = modoDias == ModoEdicaoDias.INTERVALO && (intervaloNum == null || intervaloNum < 2)
     val fieldColors = upcaTextFieldColors()
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = UpcaBlueSoft,
+        selectedLabelColor = UpcaBlue,
+        containerColor = UpcaFieldBackground
+    )
 
     AlertDialog(
         containerColor = UpcaSurface,
@@ -951,7 +1070,12 @@ private fun DialogEditarMedicamento(
         onDismissRequest = { if (!aGuardar) onCancelar() },
         title = { Text("Editar medicamento", style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = nome,
                     onValueChange = { nome = it },
@@ -1005,6 +1129,66 @@ private fun DialogEditarMedicamento(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+                Text("Dias da toma", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ModoEdicaoDias.entries.forEach { opcao ->
+                        FilterChip(
+                            selected = modoDias == opcao,
+                            onClick = { modoDias = opcao },
+                            label = { Text(opcao.rotulo) },
+                            shape = UpcaSmallShape,
+                            colors = chipColors
+                        )
+                    }
+                }
+                if (modoDias == ModoEdicaoDias.SEMANA) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        NOMES_DIAS_SEMANA.forEach { (num, rotulo) ->
+                            val sel = num in diasSemana
+                            FilterChip(
+                                selected = sel,
+                                onClick = {
+                                    diasSemana = if (sel) diasSemana - num else (diasSemana + num).sorted()
+                                },
+                                label = { Text(rotulo) },
+                                shape = UpcaSmallShape,
+                                colors = chipColors
+                            )
+                        }
+                    }
+                    if (erroDias) {
+                        Text(
+                            "Escolha pelo menos um dia da semana.",
+                            color = UpcaError,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                } else if (modoDias == ModoEdicaoDias.INTERVALO) {
+                    OutlinedTextField(
+                        value = intervaloTexto,
+                        onValueChange = { v -> intervaloTexto = v.filter { it.isDigit() }.take(3) },
+                        label = { Text("A cada quantos dias (mínimo 2)") },
+                        isError = erroIntervalo,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = UpcaControlShape,
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (erroIntervalo) {
+                        Text(
+                            "Indique um intervalo de pelo menos 2 dias.",
+                            color = UpcaError,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
                 Text(
                     "As tomas futuras ainda pendentes serão geradas de novo com os novos horários.",
                     style = MaterialTheme.typography.bodySmall,
@@ -1014,8 +1198,25 @@ private fun DialogEditarMedicamento(
         },
         confirmButton = {
             UpcaPrimaryButton(
-                enabled = !aGuardar && nome.isNotBlank() && horarios.isNotEmpty() && horariosValidos,
-                onClick = { onConfirmar(nome, principioAtivo, dosagem, frequencia, horarios.distinct().sorted()) }
+                enabled = !aGuardar &&
+                    nome.isNotBlank() &&
+                    horarios.isNotEmpty() &&
+                    horariosValidos &&
+                    !erroDias &&
+                    !erroIntervalo,
+                onClick = {
+                    val diasFinal = if (modoDias == ModoEdicaoDias.SEMANA) diasSemana.sorted() else emptyList()
+                    val intervaloFinal = if (modoDias == ModoEdicaoDias.INTERVALO) (intervaloNum ?: 1).coerceAtLeast(2) else 1
+                    onConfirmar(
+                        nome,
+                        principioAtivo,
+                        dosagem,
+                        frequencia,
+                        horarios.distinct().sorted(),
+                        diasFinal,
+                        intervaloFinal
+                    )
+                }
             ) { Text("Guardar") }
         },
         dismissButton = {

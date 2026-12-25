@@ -1,6 +1,7 @@
 package pt.upcacare.app.ui.alarme
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -9,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,22 +35,28 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import pt.upcacare.app.repositories.NotificacoesHelper
 import pt.upcacare.app.repositories.RegistoTomaPendente
 import pt.upcacare.app.repositories.TomaAcoes
+import pt.upcacare.app.ui.fotos.FotosLocais
 import pt.upcacare.app.ui.theme.UpcaBackground
 import pt.upcacare.app.ui.theme.UpcaBlue
 import pt.upcacare.app.ui.theme.UpcaBorder
@@ -64,8 +73,9 @@ import java.util.Date
 import java.util.Locale
 
 class AlarmeTomaActivity : ComponentActivity() {
-    private var uid: String? = null
+    private var uid by mutableStateOf<String?>(null)
     private var tomaId by mutableStateOf<String?>(null)
+    private var medicamentoId by mutableStateOf<String?>(null)
     private var nome by mutableStateOf("")
     private var hora by mutableStateOf(0L)
     private var abrirAdiar by mutableStateOf(false)
@@ -83,6 +93,23 @@ class AlarmeTomaActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 var aProcessar by remember { mutableStateOf(false) }
                 var erro by remember { mutableStateOf<String?>(null) }
+                val fotoEmbalagem by produceState<Bitmap?>(null, uid, medicamentoId) {
+                    val utente = uid
+                    val medId = medicamentoId
+                    value = if (!utente.isNullOrBlank() && !medId.isNullOrBlank()) {
+                        withContext(Dispatchers.IO) {
+                            try {
+                                FotosLocais(applicationContext).ler(utente, medId)
+                            } catch (cancelamento: CancellationException) {
+                                throw cancelamento
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                    } else {
+                        null
+                    }
+                }
 
                 fun executar(registo: Boolean, acao: suspend (String, String) -> Unit) {
                     if (aProcessar) return
@@ -114,7 +141,8 @@ class AlarmeTomaActivity : ComponentActivity() {
                     onTomada = { executar(true) { utente, id -> TomaAcoes.registar(applicationContext, utente, id, true) } },
                     onNaoTomada = { executar(true) { utente, id -> TomaAcoes.registar(applicationContext, utente, id, false) } },
                     onAdiar = { minutos -> executar(false) { utente, id -> TomaAcoes.adiar(applicationContext, utente, id, minutos) } },
-                    onAdiarHora = { hora, minuto -> executar(false) { utente, id -> TomaAcoes.adiarParaHora(applicationContext, utente, id, hora, minuto) } }
+                    onAdiarHora = { hora, minuto -> executar(false) { utente, id -> TomaAcoes.adiarParaHora(applicationContext, utente, id, hora, minuto) } },
+                    fotoEmbalagem = fotoEmbalagem
                 )
             }
         }
@@ -130,6 +158,7 @@ class AlarmeTomaActivity : ComponentActivity() {
     private fun ler(intent: Intent) {
         uid = intent.getStringExtra(NotificacoesHelper.EXTRA_UTENTE_ID)
         tomaId = intent.getStringExtra(NotificacoesHelper.EXTRA_TOMA_ID)
+        medicamentoId = intent.getStringExtra(NotificacoesHelper.EXTRA_MEDICAMENTO_ID)
         nome = intent.getStringExtra(NotificacoesHelper.EXTRA_NOME).orEmpty()
         hora = intent.getLongExtra(NotificacoesHelper.EXTRA_HORA, System.currentTimeMillis())
         abrirAdiar = intent.getBooleanExtra(NotificacoesHelper.EXTRA_ABRIR_ADIAR, false)
@@ -153,7 +182,7 @@ class AlarmeTomaActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AlarmeTomaEcra(
+internal fun AlarmeTomaEcra(
     nome: String,
     hora: Long,
     abrirAdiar: Boolean,
@@ -162,7 +191,8 @@ private fun AlarmeTomaEcra(
     onTomada: () -> Unit,
     onNaoTomada: () -> Unit,
     onAdiar: (Int) -> Unit,
-    onAdiarHora: (Int, Int) -> Unit
+    onAdiarHora: (Int, Int) -> Unit,
+    fotoEmbalagem: Bitmap? = null
 ) {
     var aEscolherAdiar by remember(abrirAdiar) { mutableStateOf(abrirAdiar) }
     var aEscolherHora by remember { mutableStateOf(false) }
@@ -196,6 +226,22 @@ private fun AlarmeTomaEcra(
                 color = UpcaMuted,
                 textAlign = TextAlign.Center
             )
+            if (fotoEmbalagem != null) {
+                Spacer(Modifier.height(16.dp))
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = UpcaSurface,
+                    border = BorderStroke(1.dp, UpcaBorder),
+                    modifier = Modifier.size(140.dp)
+                ) {
+                    Image(
+                        bitmap = fotoEmbalagem.asImageBitmap(),
+                        contentDescription = "Fotografia da embalagem de $nome",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
             Text(
                 nome,

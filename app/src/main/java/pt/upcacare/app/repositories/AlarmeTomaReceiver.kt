@@ -20,6 +20,7 @@ class AlarmeTomaReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val tomaId = intent.getStringExtra(NotificacoesHelper.EXTRA_TOMA_ID) ?: return
         val uid = intent.getStringExtra(NotificacoesHelper.EXTRA_UTENTE_ID) ?: return
+        val medicamentoId = intent.getStringExtra(NotificacoesHelper.EXTRA_MEDICAMENTO_ID)
         val nome = intent.getStringExtra(NotificacoesHelper.EXTRA_NOME) ?: "medicamento"
         val hora = intent.getLongExtra(NotificacoesHelper.EXTRA_HORA, System.currentTimeMillis())
         val mensagem = "Está na hora de tomar $nome (${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(hora))})."
@@ -35,9 +36,13 @@ class AlarmeTomaReceiver : BroadcastReceiver() {
                     NotificacoesHelper.definirSobreposicaoAtiva(context, uid, false)
                     return@launch
                 }
-                NotificacoesHelper.mostrarToma(context, uid, tomaId, nome, hora, "Hora da toma", mensagem)
+                NotificacoesHelper.mostrarToma(context, uid, tomaId, nome, hora, "Hora da toma", mensagem, medicamentoId)
                 if (NotificacoesHelper.sobreposicaoAtiva(context, uid) && Settings.canDrawOverlays(context)) {
-                    runCatching { context.startActivity(NotificacoesHelper.intentAlarme(context, uid, tomaId, nome, hora, false)) }
+                    runCatching {
+                        context.startActivity(
+                            NotificacoesHelper.intentAlarme(context, uid, tomaId, nome, hora, false, medicamentoId)
+                        )
+                    }
                 }
                 withTimeoutOrNull(4_000) { TomaAcoes.registarAviso(uid, tomaId, mensagem) }
             } catch (cancelamento: CancellationException) {

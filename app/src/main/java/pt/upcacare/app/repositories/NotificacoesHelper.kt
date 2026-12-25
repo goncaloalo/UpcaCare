@@ -24,6 +24,7 @@ object NotificacoesHelper {
     private const val PREFS_NOTIFICACOES = "preferencias_notificacoes"
     const val EXTRA_UTENTE_ID = "toma_utente_id"
     const val EXTRA_TOMA_ID = "toma_id"
+    const val EXTRA_MEDICAMENTO_ID = "toma_medicamento_id"
     const val EXTRA_NOME = "toma_nome"
     const val EXTRA_HORA = "toma_hora"
     const val EXTRA_ABRIR_ADIAR = "abrir_adiar"
@@ -123,7 +124,13 @@ object NotificacoesHelper {
                 context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
     fun intentAlarme(
-        context: Context, uid: String, tomaId: String, nome: String, hora: Long, abrirAdiar: Boolean
+        context: Context,
+        uid: String,
+        tomaId: String,
+        nome: String,
+        hora: Long,
+        abrirAdiar: Boolean,
+        medicamentoId: String? = null
     ): Intent =
         Intent(context, pt.upcacare.app.ui.alarme.AlarmeTomaActivity::class.java)
             .setData(android.net.Uri.Builder().scheme("upcacare").authority("aviso")
@@ -133,16 +140,26 @@ object NotificacoesHelper {
             .putExtra(EXTRA_NOME, nome)
             .putExtra(EXTRA_HORA, hora)
             .putExtra(EXTRA_ABRIR_ADIAR, abrirAdiar)
+            .apply { if (!medicamentoId.isNullOrBlank()) putExtra(EXTRA_MEDICAMENTO_ID, medicamentoId) }
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
-    fun mostrarToma(context: Context, uid: String, tomaId: String, nome: String, hora: Long, titulo: String, texto: String) {
+    fun mostrarToma(
+        context: Context,
+        uid: String,
+        tomaId: String,
+        nome: String,
+        hora: Long,
+        titulo: String,
+        texto: String,
+        medicamentoId: String? = null
+    ) {
         if (!temPermissao(context)) return
         val id = TomaAcoes.idNotificacao(tomaId)
 
         fun abrirAlarme(abrirAdiar: Boolean, codigo: Int): PendingIntent = PendingIntent.getActivity(
             context,
             id + codigo,
-            intentAlarme(context, uid, tomaId, nome, hora, abrirAdiar),
+            intentAlarme(context, uid, tomaId, nome, hora, abrirAdiar, medicamentoId),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
