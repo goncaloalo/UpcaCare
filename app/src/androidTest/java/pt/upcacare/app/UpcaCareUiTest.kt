@@ -33,6 +33,7 @@ import pt.upcacare.app.ui.alarme.AlarmeTomaEcra
 import pt.upcacare.app.ui.assistente.AtalhoAssistente
 import pt.upcacare.app.ui.assistente.BolhaMensagem
 import pt.upcacare.app.ui.assistente.MensagemAssistente
+import pt.upcacare.app.ui.assistente.ResultadoAcaoAssistente
 import pt.upcacare.app.ui.login.AuthContent
 import pt.upcacare.app.ui.login.LoginViewState
 import pt.upcacare.app.ui.medicamentos.EstadoAgendaMedicamento
@@ -208,35 +209,55 @@ class UpcaCareUiTest {
     }
 
     @Test
-    fun bolhaMensagemAssistente_mostraCopiarPartilharEAtalho() {
+    fun bolhaMensagemAssistente_mostraCopiarSelecionarPartilharAcoesEAtalho() {
         var atalhoClicado: AtalhoAssistente? = null
+        var textoSelecionado: String? = null
 
         composeRule.setContent {
             UpcaCareTheme {
-                BolhaMensagem(
-                    mensagem = MensagemAssistente(
-                        id = "msg-1",
-                        doUtilizador = false,
-                        texto = "A sua próxima toma é às 20:00.",
-                        atalho = AtalhoAssistente.MEDICAMENTOS,
-                        geradaPorIa = true
-                    ),
-                    onAtalho = { atalhoClicado = it },
-                    vozHelper = null
-                )
+                Column {
+                    BolhaMensagem(
+                        mensagem = MensagemAssistente(
+                            id = "msg-user",
+                            doUtilizador = true,
+                            texto = "adiciona 70kg nos sinais vitais"
+                        ),
+                        onAtalho = {},
+                        onSelecionarTexto = { textoSelecionado = it }
+                    )
+                    BolhaMensagem(
+                        mensagem = MensagemAssistente(
+                            id = "msg-1",
+                            doUtilizador = false,
+                            texto = "Registei 70 kg nos seus sinais vitais.",
+                            atalho = AtalhoAssistente.SINAIS_VITAIS,
+                            geradaPorIa = true,
+                            acoesExecutadas = listOf(
+                                ResultadoAcaoAssistente(true, "Peso registado: 70 kg")
+                            )
+                        ),
+                        onAtalho = { atalhoClicado = it },
+                        vozHelper = null,
+                        onSelecionarTexto = { textoSelecionado = it }
+                    )
+                }
             }
         }
 
+        composeRule.onNodeWithText("adiciona 70kg nos sinais vitais").assertIsDisplayed()
         composeRule.onNodeWithText("Assistente IA").assertIsDisplayed()
-        composeRule.onNodeWithText("A sua próxima toma é às 20:00.").assertIsDisplayed()
-        composeRule.onNodeWithText("Copiar").assertIsDisplayed()
+        composeRule.onNodeWithText("Registei 70 kg nos seus sinais vitais.").assertIsDisplayed()
+        composeRule.onNodeWithText("Peso registado: 70 kg").assertIsDisplayed()
         composeRule.onNodeWithText("Partilhar").assertIsDisplayed()
 
-        composeRule.onNodeWithText("Copiar").performClick()
+        composeRule.onAllNodesWithText("Selecionar").onFirst().performClick()
+        assertEquals("adiciona 70kg nos sinais vitais", textoSelecionado)
+
+        composeRule.onAllNodesWithText("Copiar").onFirst().performClick()
         composeRule.onNodeWithText("Copiado").assertIsDisplayed()
 
-        composeRule.onNodeWithText("Ver medicamentos").performClick()
-        assertEquals(AtalhoAssistente.MEDICAMENTOS, atalhoClicado)
+        composeRule.onNodeWithText("Ver sinais vitais").performClick()
+        assertEquals(AtalhoAssistente.SINAIS_VITAIS, atalhoClicado)
     }
 
     @Test
