@@ -5,8 +5,10 @@ const {
   registoDeProduto,
   criarCacheTtl,
   validarPedidoAssistente,
+  sanitizarAcaoAssistente,
   extrairRespostaAssistente,
   statusDeErroGemini,
+  erroQuotaZeroFreeTier,
   MAX_BYTES_DOCUMENTO,
   validarPedidoDocumento,
   extrairDocumentoMedico
@@ -49,19 +51,28 @@ test("criarCacheTtl respeita expiracao e limite maximo de entradas", () => {
   assert.equal(cache.ler("d", 2000), "4");
 });
 
-test("validarPedidoAssistente valida pergunta, limita contexto e sanitiza previousInteractionId", () => {
-  assert.ok(validarPedidoAssistente({ pergunta: "a" }).erro);
-  assert.ok(validarPedidoAssistente({ pergunta: "x".repeat(401) }).erro);
+test("validarPedidoAssistente valida pergunta, limita contexto e sanitiza historico e previousInteractionId", () => {
+  assert.ok(validarPedidoAssistente({ pergunta: "   " }).erro);
+  assert.ok(validarPedidoAssistente({ pergunta: "x".repeat(501) }).erro);
 
   const ok = validarPedidoAssistente({
     pergunta: "  O que tenho amanhã de manhã?  ",
     contexto: "  Resumo do utente  ",
-    previousInteractionId: "int_123-abc"
+    previousInteractionId: "int_123-abc",
+    historico: [
+      { autor: "utilizador", texto: "Olá" },
+      { autor: "assistente", texto: "Olá! Como posso ajudar?" },
+      { autor: "utilizador", texto: "   " }
+    ]
   });
   assert.equal(ok.erro, undefined);
   assert.equal(ok.pergunta, "O que tenho amanhã de manhã?");
   assert.equal(ok.contexto, "Resumo do utente");
   assert.equal(ok.previousInteractionId, "int_123-abc");
+  assert.deepEqual(ok.historico, [
+    { autor: "utilizador", texto: "Olá" },
+    { autor: "assistente", texto: "Olá! Como posso ajudar?" }
+  ]);
 
   const invalidoPrev = validarPedidoAssistente({
     pergunta: "Preciso de repor algum medicamento?",
@@ -70,27 +81,80 @@ test("validarPedidoAssistente valida pergunta, limita contexto e sanitiza previo
   assert.equal(invalidoPrev.previousInteractionId, null);
 });
 
-test("extrairRespostaAssistente interpreta JSON estruturado e faz fallback para texto simples", () => {
+test("extrairRespostaAssistente interpreta JSON estruturado com acoes e faz fallback para texto simples", () => {
   assert.deepEqual(
-    extrairRespostaAssistente(JSON.stringify({ resposta: "Tem 2 tomas hoje.", atalho: "MEDICAMENTOS" })),
-    { resposta: "Tem 2 tomas hoje.", atalho: "MEDICAMENTOS" }
+    extrairRespostaAssistente(JSON.stringify({
+      resposta: "Registei 70 kg nos seus sinais vitais.",
+      atalho: "SINAIS_VITAIS",
+      acoes: [
+        { tipo: "REGISTAR_SINAL_VITAL", sinalTipo: "peso", valorPrincipal: 70, nota: "Em jejum" },
+        { tipo: "TIPO_INVALIDO" }
+      ]
+    })),
+    {
+      resposta: "Registei 70 kg nos seus sinais vitais.",
+      atalho: "SINAIS_VITAIS",
+      acoes: [
+        {
+          tipo: "REGISTAR_SINAL_VITAL",
+          sinalTipo: "peso",
+          valorPrincipal: 70,
+          valorSecundario: null,
+          pulso: null,
+          nota: "Em jejum"
+        }
+      ]
+    }
   );
   assert.deepEqual(
-    extrairRespostaAssistente(JSON.stringify({ resposta: "Sem alertas.", atalho: "DESCONHECIDO" })),
-    { resposta: "Sem alertas.", atalho: null }
+    extrairRespostaAssistente(JSON.stringify({ resposta: "Sem alertas.", atalho: "DESCONHECIDO", acoes: [] })),
+    { resposta: "Sem alertas.", atalho: null, acoes: [] }
   );
   assert.deepEqual(
     extrairRespostaAssistente("Resposta simples sem JSON"),
-    { resposta: "Resposta simples sem JSON", atalho: null }
+    { resposta: "Resposta simples sem JSON", atalho: null, acoes: [] }
   );
   assert.equal(extrairRespostaAssistente("   "), null);
 });
 
-test("statusDeErroGemini extrai codigo HTTP de diferentes formatos de erro", () => {
+test("sanitizarAcaoAssistente valida todos os tipos suportados e rejeita incompletos", () => {
+  assert.equal(sanitizarAcaoAssistente({ tipo: "REGISTAR_SINAL_VITAL", sinalTipo: "tensao_arterial", valorPrincipal: 120 }), null);
+  assert.deepEqual(
+    sanitizarAcaoAssistente({ tipo: "REGISTAR_SINAL_VITAL", sinalTipo: "tensao_arterial", valorPrincipal: 120, valorSecundario: 80, pulso: 70 }),
+    { tipo: "REGISTAR_SINAL_VITAL", sinalTipo: "tensao_arterial", valorPrincipal: 120, valorSecundario: 80, pulso: 70, nota: null }
+  );
+  assert.deepEqual(
+    sanitizarAcaoAssistente({ tipo: "ADICIONAR_MEDICAMENTO", nome: "Ben-u-ron", horarios: ["8:00", "20:00"], diasSemana: [5, 1, 9] }),
+    {
+      tipo: "ADICIONAR_MEDICAMENTO",
+      nome: "Ben-u-ron",
+      principioAtivo: "",
+      dosagem: "",
+      horarios: ["08:00", "20:00"],
+      diasSemana: [1, 5],
+      intervaloDias: 1,
+      duracaoDias: null,
+      sos: false
+    }
+  );
+  assert.deepEqual(
+    sanitizarAcaoAssistente({ tipo: "DEFINIR_OBJETIVO_PASSOS", objetivoPassos: 10000 }),
+    { tipo: "DEFINIR_OBJETIVO_PASSOS", objetivoPassos: 10000 }
+  );
+  assert.equal(sanitizarAcaoAssistente({ tipo: "DEFINIR_OBJETIVO_PASSOS", objetivoPassos: 50 }), null);
+  assert.deepEqual(
+    sanitizarAcaoAssistente({ tipo: "ABRIR_ECRA", ecra: "passos" }),
+    { tipo: "ABRIR_ECRA", ecra: "PASSOS" }
+  );
+});
+
+test("statusDeErroGemini e erroQuotaZeroFreeTier identificam erros HTTP e limit 0", () => {
   assert.equal(statusDeErroGemini({ status: 429 }), 429);
   assert.equal(statusDeErroGemini({ statusCode: 404 }), 404);
   assert.equal(statusDeErroGemini({ cause: { status: 402 } }), 402);
   assert.equal(statusDeErroGemini(new Error("sem codigo")), null);
+  assert.equal(erroQuotaZeroFreeTier({ status: 429, message: "Rate limit exceeded (limit: 0 input tokens)" }), true);
+  assert.equal(erroQuotaZeroFreeTier({ status: 429, message: "Too many requests" }), false);
 });
 
 test("validarPedidoDocumento aceita JPEG, PNG, WEBP e PDF dentro do limite de 6 MB", () => {

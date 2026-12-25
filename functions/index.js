@@ -9,6 +9,7 @@ const {
   validarPedidoAssistente,
   extrairRespostaAssistente,
   statusDeErroGemini,
+  erroQuotaZeroFreeTier,
   SCHEMA_DOCUMENTO_MEDICO,
   validarPedidoDocumento,
   extrairDocumentoMedico
@@ -16,11 +17,16 @@ const {
 
 const apiKey = defineSecret("MYHEALTHBOX_API_KEY");
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
+
+// Modelos compatíveis com Free Tier e baixa latência (evita modelos com limit: 0).
 const MODELOS_GEMINI = [
-  { model: "gemini-4-neon", thinkingLevel: "low", timeoutMs: 12_000 },
   { model: "gemini-4-hydrogen", thinkingLevel: "low", timeoutMs: 12_000 },
-  { model: "gemini-3.5-flash-lite", thinkingLevel: "minimal", timeoutMs: 10_000 }
+  { model: "gemini-3.5-flash-lite", thinkingLevel: "minimal", timeoutMs: 10_000 },
+  { model: "gemini-3.1-flash-lite", thinkingLevel: "minimal", timeoutMs: 10_000 }
 ];
+
+// Cache curta em memória para saltar imediatamente modelos sem quota (limit: 0) em instâncias quentes.
+const modelosIndisponiveis = criarCacheTtl(16, 60 * 60 * 1000);
 
 function criarClienteGemini() {
   return new GoogleGenAI({ apiKey: geminiApiKey.value().trim() });
@@ -28,18 +34,31 @@ function criarClienteGemini() {
 
 function deveTentarProximoModelo(erro) {
   const status = statusDeErroGemini(erro);
-  if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
+  if (status === 400 || status === 404 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
     return true;
   }
   const nome = String(erro?.name || "");
   const msg = String(erro?.message || "").toLowerCase();
-  return nome.includes("Timeout") || msg.includes("timed out") || msg.includes("high demand");
+  return nome.includes("Timeout") || msg.includes("timed out") || msg.includes("high demand") || msg.includes("fetch failed");
+}
+
+function erroFoiTimeout(erro) {
+  const status = statusDeErroGemini(erro);
+  const nome = String(erro?.name || "");
+  const msg = String(erro?.message || "").toLowerCase();
+  return status === 504 || nome.includes("Timeout") || msg.includes("timed out") || msg.includes("aborted due to timeout");
 }
 
 async function criarInteracaoComFallback(client, baseParams, etiqueta, timeoutMsOverride = null) {
   let ultimoErro;
+  let tentouAlgum = false;
+
   for (let i = 0; i < MODELOS_GEMINI.length; i++) {
     const cfg = MODELOS_GEMINI[i];
+    if (modelosIndisponiveis.ler(cfg.model) && i < MODELOS_GEMINI.length - 1) {
+      continue;
+    }
+    tentouAlgum = true;
     try {
       return await client.interactions.create(
         {
@@ -60,11 +79,18 @@ async function criarInteracaoComFallback(client, baseParams, etiqueta, timeoutMs
       ultimoErro = erro;
       const status = statusDeErroGemini(erro);
       console.error(`${etiqueta} [${cfg.model}] error:`, status, erro?.message || erro);
+      if (erroQuotaZeroFreeTier(erro)) {
+        modelosIndisponiveis.guardar(cfg.model, true);
+      }
       if (i < MODELOS_GEMINI.length - 1 && deveTentarProximoModelo(erro)) {
         continue;
       }
       throw erro;
     }
+  }
+
+  if (!tentouAlgum) {
+    throw new Error("Nenhum modelo Gemini disponível.");
   }
   throw ultimoErro;
 }
@@ -222,6 +248,9 @@ exports.simplificarPreparacaoExame = onCall({
     if (status === 402 || status === 429) {
       throw new HttpsError("resource-exhausted", "Limite de simplificações atingido. Tente mais tarde.");
     }
+    if (erroFoiTimeout(erro)) {
+      throw new HttpsError("deadline-exceeded", "A simplificação demorou demasiado tempo.");
+    }
     throw new HttpsError("unavailable", "Não foi possível contactar o serviço de simplificação.");
   }
 
@@ -249,32 +278,50 @@ exports.perguntarAssistente = onCall({
   }
 
   const promptSistema =
-    "És o assistente inteligente da aplicação UpcaCare. Conversas de forma natural, empática, clara e útil em português europeu, " +
-    "como um assistente de IA moderno e acessível.\n" +
-    "Como deves ajudar:\n" +
-    "- Responde de forma conversacional e verdadeiramente útil a qualquer pergunta do utilizador (rotina de saúde, primeiros socorros práticos, " +
-    "dúvidas sobre medicamentos ou exames, bem-estar ou conversa do dia a dia).\n" +
-    "- Tens acesso aos dados do utilizador na UpcaCare (medicamentos, horários, exames, stock, receitas, alertas e adesão) no contexto abaixo: " +
-    "usa esses dados sempre que forem relevantes, sem inventar registos que não existam.\n" +
-    "- Se o utilizador relatar um acidente (ex.: queda), dor ou sintoma, mostra empatia primeiro, dá orientações práticas e claras " +
-    "(ex.: sinais de alerta a observar, cuidados imediatos seguros) e, de forma natural — nunca como uma resposta robótica ou seca — " +
-    "sugere avaliação médica, SNS 24 (808 24 24 24) ou 112 se houver sinais de gravidade.\n" +
-    "- Não faças diagnósticos definitivos nem prescrevas alterações de dose, mas explica sempre de forma útil e humana.\n" +
-    "- Evita markdown pesado (sem asteriscos de negrito); usa parágrafos curtos ou listas simples com '• ' quando ajudar a ler.\n" +
-    "- Define 'atalho' apenas quando abrir um ecrã específico da UpcaCare ajudar diretamente (caso contrário devolve null).";
+    "És o assistente inteligente e agente da aplicação UpcaCare. Conversas de forma natural, empática, clara e útil em português europeu.\n" +
+    "PODES EXECUTAR AÇÕES REAIS na aplicação através do array JSON 'acoes' sempre que o utilizador pedir para registar, adicionar, atualizar, marcar, adiar, configurar ou abrir algo:\n" +
+    "1. REGISTAR_SINAL_VITAL: sinalTipo ('tensao_arterial' | 'glicemia' | 'peso' | 'temperatura'), valorPrincipal (número; ex.: 70 para peso, 125 para sistólica, 105 para glicemia, 37.2 para temperatura), valorSecundario (diastólica obrigatória em tensao_arterial, null nos outros), pulso (opcional inteiro em tensao_arterial), nota (opcional).\n" +
+    "2. ADICIONAR_MEDICAMENTO: nome (obrigatório), principioAtivo, dosagem, horarios (array 'HH:mm', ex.: ['08:00','20:00']; padrão ['08:00'] se não for SOS), diasSemana (opcional 1=Seg..7=Dom), intervaloDias (opcional >=2), duracaoDias (opcional 1..365), sos (true se SOS).\n" +
+    "3. REGISTAR_TOMA: medicamentoNome (nome do medicamento ou null para próxima/atual toma pendente), realizada (true=tomei, false=não tomei).\n" +
+    "4. ADIAR_TOMA: medicamentoNome (ou null), minutos (5, 10, 15, 30 ou 60) OU hora ('HH:mm').\n" +
+    "5. ADICIONAR_EXAME: nome, data ('dd/MM/yyyy' calculada a partir da data atual no contexto), hora ('HH:mm'), local, preparacao.\n" +
+    "6. ATUALIZAR_STOCK: medicamentoNome, quantidade (inteiro >= 0), limite (opcional).\n" +
+    "7. ATUALIZAR_RECEITA: medicamentoNome, validade ('dd/MM/yyyy').\n" +
+    "8. MARCAR_ALERTAS_LIDOS: marca todas as notificações como lidas.\n" +
+    "9. DEFINIR_TEMA: tema ('SISTEMA' | 'CLARO' | 'ESCURO').\n" +
+    "10. DEFINIR_ESCALA_TEXTO: escalaTexto ('NORMAL' | 'GRANDE' | 'MUITO_GRANDE').\n" +
+    "11. DEFINIR_OBJETIVO_PASSOS: objetivoPassos (inteiro 100..100000).\n" +
+    "12. ABRIR_ECRA: ecra (HOME, MEDICAMENTOS, ADICIONAR_MEDICAMENTO, EXAMES, CALENDARIO, PERFIL, ALERTAS, STOCK, RECEITAS, ESTATISTICAS, HISTORICO, SINAIS_VITAIS, RELATORIO, PASSOS, CARTAO_EMERGENCIA, COFRE, FOTOS, FARMACIAS, DIGITALIZAR, MAIS).\n" +
+    "Regras obrigatórias:\n" +
+    "- Emite ações em 'acoes' APENAS quando o utilizador pedir explicitamente para fazer essa alteração ou abrir um ecrã, e só quando tiveres os dados mínimos obrigatórios (ex.: ADICIONAR_EXAME exige nome + data + hora; tensao_arterial exige sistólica e diastólica). Se faltar algum dado obrigatório, pergunta ao utilizador sem emitir ação incompleta.\n" +
+    "- Nunca digas que não consegues adicionar/alterar quando existe uma ação suportada acima — executa-a colocando-a em 'acoes' e confirma na 'resposta' o que estás a registar/fazer.\n" +
+    "- Para ações irreversíveis não suportadas (ex.: eliminar conta ou apagar medicamento), explica que devem ser confirmadas manualmente no ecrã respetivo e define 'atalho'.\n" +
+    "- Para sintomas, quedas ou dúvidas clínicas, sê empático, dá orientações práticas seguras e sugere médico, SNS 24 (808 24 24 24) ou 112 em sinais de gravidade (sem diagnósticos definitivos nem alterar doses).\n" +
+    "- Evita markdown com asteriscos; usa frases claras ou pontos com '• '.\n" +
+    "- Em 'atalho', indica o ecrã mais relevante da UpcaCare (ex.: 'SINAIS_VITAIS' após registar peso) ou null.";
 
-  const entrada = validado.contexto
-    ? `Dados atuais do utente:\n${validado.contexto}\n\nPergunta do utente:\n${validado.pergunta}`
-    : validado.pergunta;
+  const partesEntrada = [];
+  if (validado.contexto) {
+    partesEntrada.push(`Dados atuais do utente:\n${validado.contexto}`);
+  }
+  if (validado.historico.length > 0) {
+    const linhasHist = validado.historico.map(
+      m => `${m.autor === "utilizador" ? "Utente" : "Assistente"}: ${m.texto}`
+    );
+    partesEntrada.push(`Conversa recente nesta sessão:\n${linhasHist.join("\n")}`);
+  }
+  partesEntrada.push(`Mensagem atual do utente:\n${validado.pergunta}`);
+  const entrada = partesEntrada.join("\n\n");
 
   const client = criarClienteGemini();
-  const chamarGemini = previousId =>
-    criarInteracaoComFallback(
+  let interaction;
+  try {
+    interaction = await criarInteracaoComFallback(
       client,
       {
         system_instruction: promptSistema,
         input: entrada,
-        ...(previousId ? { previous_interaction_id: previousId } : {}),
+        store: false,
         response_format: {
           type: "text",
           mime_type: "application/json",
@@ -286,41 +333,28 @@ exports.perguntarAssistente = onCall({
       },
       "perguntarAssistente"
     );
-
-  let interaction;
-  try {
-    interaction = await chamarGemini(validado.previousInteractionId);
   } catch (erro) {
     const status = statusDeErroGemini(erro);
     console.error("perguntarAssistente Gemini error:", status, erro?.message || erro);
-    // Se a interação anterior expirou ou já não existe, tenta uma nova conversa limpa.
-    if (validado.previousInteractionId && (status === 400 || status === 404)) {
-      try {
-        interaction = await chamarGemini(null);
-      } catch (erroRetry) {
-        const statusRetry = statusDeErroGemini(erroRetry);
-        console.error("perguntarAssistente Gemini retry error:", statusRetry, erroRetry?.message || erroRetry);
-        if (statusRetry === 402 || statusRetry === 429) {
-          throw new HttpsError("resource-exhausted", "Limite de perguntas atingido. Tente mais tarde.");
-        }
-        throw new HttpsError("unavailable", "O assistente inteligente está temporariamente indisponível.");
-      }
-    } else if (status === 402 || status === 429) {
-      throw new HttpsError("resource-exhausted", "Limite de perguntas atingido. Tente mais tarde.");
-    } else {
-      throw new HttpsError("unavailable", "Não foi possível contactar o assistente inteligente.");
+    if (status === 402 || status === 429) {
+      throw new HttpsError("resource-exhausted", "Limite temporário de perguntas à IA atingido. Tente novamente dentro de 1 minuto.");
     }
+    if (erroFoiTimeout(erro)) {
+      throw new HttpsError("deadline-exceeded", "O assistente demorou demasiado a responder. Tente novamente.");
+    }
+    throw new HttpsError("unavailable", "O assistente inteligente está temporariamente indisponível. Tente novamente dentro de segundos.");
   }
 
   const parsed = extrairRespostaAssistente(interaction?.output_text);
   if (!parsed) {
-    throw new HttpsError("unavailable", "Não foi possível gerar uma resposta neste momento.");
+    throw new HttpsError("unavailable", "Não foi possível interpretar a resposta do assistente neste momento.");
   }
 
   return {
     resposta: parsed.resposta,
     atalho: parsed.atalho,
-    interactionId: interaction?.id || null
+    acoes: parsed.acoes,
+    interactionId: null
   };
 });
 
@@ -389,6 +423,9 @@ exports.analisarDocumentoMedico = onCall({
     const status = statusDeErroGemini(erro);
     if (status === 402 || status === 429) {
       throw new HttpsError("resource-exhausted", "Limite de análises atingido. Tente mais tarde.");
+    }
+    if (erroFoiTimeout(erro)) {
+      throw new HttpsError("deadline-exceeded", "A análise do documento demorou demasiado tempo.");
     }
     throw new HttpsError("unavailable", "Não foi possível analisar o documento neste momento.");
   }
