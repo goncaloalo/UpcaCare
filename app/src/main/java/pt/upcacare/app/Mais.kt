@@ -20,7 +20,11 @@ import pt.upcacare.app.ui.components.UpcaCard
 import pt.upcacare.app.ui.components.UpcaControlShape
 import pt.upcacare.app.ui.components.UpcaPrimaryButton
 import pt.upcacare.app.ui.components.UpcaSecondaryButton
+import pt.upcacare.app.ui.components.UpcaSegmentedTabs
 import pt.upcacare.app.ui.components.upcaTextFieldColors
+import pt.upcacare.app.ui.theme.EscalaTexto
+import pt.upcacare.app.ui.theme.ModoTema
+import pt.upcacare.app.ui.theme.PreferenciasAparencia
 import pt.upcacare.app.ui.theme.UpcaBackground
 import pt.upcacare.app.ui.theme.UpcaBlue
 import pt.upcacare.app.ui.theme.UpcaBorder
@@ -89,6 +93,51 @@ internal fun Mais(protecao: Protecao, navegar: (String) -> Unit) {
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+        item {
+            val context = LocalContext.current
+            val aparencia by PreferenciasAparencia.configuracao.collectAsState()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "APARÊNCIA E ACESSIBILIDADE",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp,
+                    color = UpcaLabel,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                )
+                UpcaCard(Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("Tema", style = MaterialTheme.typography.titleSmall, color = UpcaTitle)
+                        UpcaSegmentedTabs(
+                            options = ModoTema.entries.map { it.rotulo },
+                            selectedIndex = ModoTema.entries.indexOf(aparencia.modoTema),
+                            onSelect = { idx ->
+                                PreferenciasAparencia.definirModoTema(context, ModoTema.entries[idx])
+                            }
+                        )
+                        HorizontalDivider(color = UpcaBorder)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Tamanho do texto", style = MaterialTheme.typography.titleSmall, color = UpcaTitle)
+                            Text(
+                                "Aumente as letras para facilitar a leitura em toda a aplicação.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = UpcaMuted
+                            )
+                        }
+                        UpcaSegmentedTabs(
+                            options = EscalaTexto.entries.map { it.rotulo },
+                            selectedIndex = EscalaTexto.entries.indexOf(aparencia.escalaTexto),
+                            onSelect = { idx ->
+                                PreferenciasAparencia.definirEscalaTexto(context, EscalaTexto.entries[idx])
+                            }
+                        )
                     }
                 }
             }

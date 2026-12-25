@@ -61,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -90,6 +91,7 @@ import pt.upcacare.app.ui.theme.UpcaBlue
 import pt.upcacare.app.ui.theme.UpcaCareTheme
 import pt.upcacare.app.ui.theme.UpcaError
 import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTitle
 
 private const val PERMISSAO_PASSOS = "android.permission.health.READ_STEPS"
@@ -253,19 +255,21 @@ fun CartaoPassos(mostrarSemana: Boolean = false) {
     }
 }
 
-private val TextoForte = UpcaTitle
-private val TextoSuave = UpcaMuted
-private val Destaque = UpcaBlue
+private val TextoForte: Color @Composable @ReadOnlyComposable get() = UpcaTitle
+private val TextoSuave: Color @Composable @ReadOnlyComposable get() = UpcaMuted
+private val Destaque: Color @Composable @ReadOnlyComposable get() = UpcaBlue
 
 @Composable
 private fun PainelPassos(dados: Atividade, objetivo: Int) {
     val passos = dados.passos ?: 0L
     val km = dados.metros?.div(1000)
+    val corFundoArco = UpcaBlueSoft
+    val corDestaque = Destaque
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
-            .background(Color.White)
+            .background(UpcaSurface)
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -273,9 +277,9 @@ private fun PainelPassos(dados: Atividade, objetivo: Int) {
         Box(Modifier.size(230.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize().padding(10.dp)) {
                 val progresso = (passos.toFloat() / objetivo).coerceIn(0f, 1f) * 360f
-                drawArc(UpcaBlueSoft, 0f, 360f, false, style = Stroke(8.dp.toPx()))
-                drawArc(Destaque.copy(alpha = 0.15f), -90f, progresso, false, style = Stroke(20.dp.toPx(), cap = StrokeCap.Round))
-                drawArc(Destaque, -90f, progresso, false, style = Stroke(8.dp.toPx(), cap = StrokeCap.Round))
+                drawArc(corFundoArco, 0f, 360f, false, style = Stroke(8.dp.toPx()))
+                drawArc(corDestaque.copy(alpha = 0.15f), -90f, progresso, false, style = Stroke(20.dp.toPx(), cap = StrokeCap.Round))
+                drawArc(corDestaque, -90f, progresso, false, style = Stroke(8.dp.toPx(), cap = StrokeCap.Round))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(NumberFormat.getIntegerInstance().format(passos), color = TextoForte, fontSize = 42.sp, fontWeight = FontWeight.Bold)
@@ -293,6 +297,7 @@ private fun PainelPassos(dados: Atividade, objetivo: Int) {
 @Composable
 private fun GraficoSemana(semana: List<Pair<String, Long?>>) {
     val valores = semana.map { it.second ?: 0L }
+    val corDestaque = Destaque
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(Modifier.fillMaxWidth().height(130.dp)) {
             val maximo = maxOf(valores.maxOrNull() ?: 0L, 1L).toFloat()
@@ -313,9 +318,9 @@ private fun GraficoSemana(semana: List<Pair<String, Long?>>) {
                 lineTo(x(0), size.height)
                 close()
             }
-            drawPath(area, Brush.verticalGradient(listOf(Destaque.copy(alpha = 0.35f), Color.Transparent)))
-            drawPath(linha, Destaque, style = Stroke(3.dp.toPx()))
-            valores.indices.forEach { drawCircle(Destaque, 4.dp.toPx(), Offset(x(it), y(it))) }
+            drawPath(area, Brush.verticalGradient(listOf(corDestaque.copy(alpha = 0.35f), Color.Transparent)))
+            drawPath(linha, corDestaque, style = Stroke(3.dp.toPx()))
+            valores.indices.forEach { drawCircle(corDestaque, 4.dp.toPx(), Offset(x(it), y(it))) }
         }
         Row(Modifier.fillMaxWidth()) {
             semana.forEach { (dia, passos) ->

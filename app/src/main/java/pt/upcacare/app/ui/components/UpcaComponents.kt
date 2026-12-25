@@ -210,7 +210,7 @@ fun UpcaSegmentedTabs(
                 .offset(x = tabWidth * animatedIndex)
                 .width(tabWidth)
                 .fillMaxHeight()
-                .background(Color.White, UpcaSmallShape)
+                .background(UpcaSurface, UpcaSmallShape)
         )
         Row(modifier = Modifier.fillMaxSize()) {
             options.forEachIndexed { index, label ->
@@ -243,7 +243,7 @@ fun upcaTextFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
     focusedTextColor = UpcaTitle,
     unfocusedTextColor = UpcaTitle,
     disabledTextColor = UpcaMuted,
-    focusedContainerColor = Color.White,
+    focusedContainerColor = UpcaSurface,
     unfocusedContainerColor = UpcaFieldBackground,
     disabledContainerColor = UpcaTabsBackground,
     cursorColor = UpcaBlue,

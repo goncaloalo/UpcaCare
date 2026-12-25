@@ -18,9 +18,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -54,9 +57,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import pt.upcacare.app.repositories.EstadoRegistoToma
+import pt.upcacare.app.repositories.FalhaSincronizacaoToma
 import pt.upcacare.app.repositories.Medicamento
 import pt.upcacare.app.repositories.RegistoTomaPendente
 import pt.upcacare.app.repositories.SincronizacaoTomas
+import pt.upcacare.app.repositories.Toma
 import pt.upcacare.app.ui.components.UpcaCard
 import pt.upcacare.app.ui.components.UpcaControlShape
 import pt.upcacare.app.ui.components.UpcaIconBadge
@@ -70,6 +76,7 @@ import pt.upcacare.app.ui.theme.UpcaBorder
 import pt.upcacare.app.ui.theme.UpcaError
 import pt.upcacare.app.ui.theme.UpcaErrorSoft
 import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTitle
 import java.text.DateFormat
 import java.util.Calendar
@@ -94,8 +101,18 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
     var dataHoraIndependenteMillis by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
     var tomaPendenteId by rememberSaveable { mutableStateOf<String?>(null) }
     var tomaPendenteRealizada by rememberSaveable { mutableStateOf(true) }
+    var verNaoSincronizados by rememberSaveable { mutableStateOf(false) }
     var aGuardar by remember { mutableStateOf(false) }
     var erro by remember { mutableStateOf<String?>(null) }
+    var pesquisa by rememberSaveable { mutableStateOf("") }
+    val listaFiltrada = remember(lista, pesquisa) {
+        val termo = pesquisa.trim()
+        if (termo.isEmpty()) lista
+        else lista.filter {
+            it.nome.contains(termo, ignoreCase = true) ||
+                it.principioAtivo.contains(termo, ignoreCase = true)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -127,24 +144,84 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
         }
 
         if (sincronizacao.pendentes.isNotEmpty()) {
-            UpcaCard(containerColor = UpcaBlueSoft, borderColor = UpcaBlue.copy(alpha = 0.25f)) {
-                Text(
-                    "Há registos de toma a aguardar sincronização.",
-                    color = UpcaBlue,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(12.dp)
-                )
+            val quantidade = sincronizacao.pendentes.size
+            val textoPendentes = if (quantidade == 1) {
+                "1 registo de toma a aguardar sincronização."
+            } else {
+                "$quantidade registos de toma a aguardar sincronização."
+            }
+            UpcaCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(role = Role.Button) { verNaoSincronizados = true },
+                containerColor = UpcaBlueSoft,
+                borderColor = UpcaBlue.copy(alpha = 0.25f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(textoPendentes, color = UpcaBlue, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        Text("Toque para ver detalhes", color = UpcaBlue.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = UpcaBlue)
+                }
             }
         }
         if (sincronizacao.falhas.isNotEmpty()) {
-            UpcaCard(containerColor = UpcaErrorSoft, borderColor = UpcaError.copy(alpha = 0.25f)) {
-                Text(
-                    "Há registos de toma que não foram sincronizados.",
-                    color = UpcaError,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(12.dp)
-                )
+            val quantidade = sincronizacao.falhas.size
+            val textoFalhas = if (quantidade == 1) {
+                "1 registo de toma não foi sincronizado."
+            } else {
+                "$quantidade registos de toma não foram sincronizados."
             }
+            UpcaCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(role = Role.Button) { verNaoSincronizados = true },
+                containerColor = UpcaErrorSoft,
+                borderColor = UpcaError.copy(alpha = 0.25f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(textoFalhas, color = UpcaError, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        Text("Toque para ver detalhes", color = UpcaError.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = UpcaError)
+                }
+            }
+        }
+
+        if (lista.isNotEmpty()) {
+            OutlinedTextField(
+                value = pesquisa,
+                onValueChange = { pesquisa = it.take(80) },
+                placeholder = { Text("Pesquisar medicamento ou princípio ativo") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = UpcaMuted) },
+                trailingIcon = {
+                    if (pesquisa.isNotEmpty()) {
+                        IconButton(onClick = { pesquisa = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Limpar pesquisa")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = UpcaControlShape,
+                colors = upcaTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         LazyColumn(
@@ -152,7 +229,19 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
             contentPadding = PaddingValues(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(lista, key = { it.id }) { medicamento ->
+            if (lista.isNotEmpty() && listaFiltrada.isEmpty()) {
+                item {
+                    UpcaCard(Modifier.fillMaxWidth()) {
+                        Text(
+                            "Nenhum medicamento encontrado para \"${pesquisa.trim()}\".",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = UpcaMuted,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            }
+            items(listaFiltrada, key = { it.id }) { medicamento ->
                 val resumo = listOfNotNull(
                     medicamento.dosagem.takeIf { it.isNotBlank() },
                     medicamento.frequencia.takeIf { it.isNotBlank() },
@@ -239,6 +328,45 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
     val medicamentoSelecionado = lista.firstOrNull { it.id == selecionadoId }
     val medicamentoParaExcluir = lista.firstOrNull { it.id == excluirId }
 
+    if (verNaoSincronizados) {
+        DialogRegistosNaoSincronizados(
+            sincronizacao = sincronizacao,
+            medicamentos = lista,
+            tomas = registo?.tomas.orEmpty(),
+            formato = formato,
+            aGuardar = aGuardar,
+            onAbrirMedicamento = { medId ->
+                verNaoSincronizados = false
+                selecionadoId = medId
+                tomaPendenteId = null
+                aRegistarIndependente = false
+            },
+            onRetentar = { falha ->
+                aGuardar = true
+                erro = null
+                scope.launch {
+                    try {
+                        viewModel.retentarSincronizacao(falha)
+                        Toast.makeText(context, "A tentar sincronizar novamente.", Toast.LENGTH_SHORT).show()
+                    } catch (cancelamento: CancellationException) {
+                        throw cancelamento
+                    } catch (e: Exception) {
+                        erro = "Não foi possível repetir a sincronização: ${e.localizedMessage ?: "tente novamente."}"
+                    } finally {
+                        aGuardar = false
+                    }
+                }
+            },
+            onDescartar = { falha ->
+                viewModel.descartarFalhaSincronizacao(falha.workId)
+            },
+            onDescartarTodas = {
+                viewModel.descartarTodasFalhasSincronizacao(sincronizacao.falhas.map { it.workId })
+            },
+            onFechar = { verNaoSincronizados = false }
+        )
+    }
+
     if (medicamentoParaExcluir != null) {
         DialogConfirmarExclusao(
             medicamento = medicamentoParaExcluir,
@@ -301,7 +429,7 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
         val tomas = registo?.tomas.orEmpty().filter { it.medicamentoId == medicamentoSelecionado.id }
         val prevista = tomas.firstOrNull { it.id == tomaPendenteId }?.prevista
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { if (!aGuardar) tomaPendenteId = null },
             title = { Text(if (tomaPendenteRealizada) "Confirmar toma" else "Registar toma não realizada") },
@@ -364,7 +492,7 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
         )
 
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { if (!aGuardar) selecionadoId = null },
             title = { Text(medicamentoSelecionado.nome, style = MaterialTheme.typography.titleLarge) },
@@ -479,6 +607,192 @@ fun MedicamentosView(onAdicionar: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun DialogRegistosNaoSincronizados(
+    sincronizacao: SincronizacaoTomas,
+    medicamentos: List<Medicamento>,
+    tomas: List<Toma>,
+    formato: DateFormat,
+    aGuardar: Boolean,
+    onAbrirMedicamento: (String) -> Unit,
+    onRetentar: (FalhaSincronizacaoToma) -> Unit,
+    onDescartar: (FalhaSincronizacaoToma) -> Unit,
+    onDescartarTodas: () -> Unit,
+    onFechar: () -> Unit
+) {
+    val medsPorId = remember(medicamentos) { medicamentos.associateBy { it.id } }
+    val tomasPorId = remember(tomas) { tomas.associateBy { it.id } }
+    val semRegistos = sincronizacao.falhas.isEmpty() && sincronizacao.pendentes.isEmpty()
+
+    AlertDialog(
+        containerColor = UpcaSurface,
+        shape = RoundedCornerShape(20.dp),
+        onDismissRequest = onFechar,
+        title = { Text("Registos por sincronizar") },
+        text = {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (semRegistos) {
+                    item {
+                        Text(
+                            "Todos os avisos de sincronização foram resolvidos.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = UpcaMuted
+                        )
+                    }
+                }
+                if (sincronizacao.falhas.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Falharam ao sincronizar",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = UpcaError
+                        )
+                    }
+                    items(sincronizacao.falhas, key = { it.workId }) { falha ->
+                        val toma = tomasPorId[falha.tomaId]
+                        val medId = toma?.medicamentoId ?: falha.medicamentoId
+                        val medicamento = medId?.let { medsPorId[it] }
+                        val nomeMed = medicamento?.nome
+                            ?: toma?.medicamentoNome?.takeIf { it.isNotBlank() }
+                            ?: "Medicamento não identificado"
+                        val dataMillis = toma?.prevista ?: falha.instanteMillis ?: toma?.realizada
+                        val acao = when (falha.estado) {
+                            EstadoRegistoToma.REALIZADA -> "Tomei"
+                            EstadoRegistoToma.NAO_REALIZADA -> "Não tomei"
+                            null -> null
+                        }
+                        val estadoAtual = when (toma?.estado) {
+                            "pendente" -> "Ainda pendente"
+                            "realizada" -> "Já registada como tomada"
+                            "nao_realizada" -> "Já registada como não tomada"
+                            "cancelada" -> "Cancelada"
+                            null -> if (falha.independente) "Toma independente não guardada" else "Toma não encontrada no registo"
+                            else -> toma.estado
+                        }
+                        val podeRetentar = falha.podeRetentar &&
+                            (if (falha.independente) toma == null else toma?.estado == "pendente")
+                        val motivoTexto = falha.motivo ?: when {
+                            toma == null -> "O registo foi iniciado localmente, mas a toma já não existe ou não chegou ao servidor."
+                            toma.estado != "pendente" -> "Esta toma já foi atualizada anteriormente, por isso este aviso pode ser limpo."
+                            else -> "Não foi possível enviar o registo para o servidor."
+                        }
+
+                        UpcaCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = UpcaErrorSoft,
+                            borderColor = UpcaError.copy(alpha = 0.25f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(nomeMed, style = MaterialTheme.typography.titleSmall, color = UpcaTitle)
+                                dataMillis?.let {
+                                    Text(
+                                        formato.format(Date(it)),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = UpcaMuted
+                                    )
+                                }
+                                Text(
+                                    listOfNotNull(acao?.let { "Ação: $it" }, estadoAtual).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = UpcaTitle
+                                )
+                                Text(
+                                    motivoTexto,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = UpcaError
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                                ) {
+                                    if (medicamento != null) {
+                                        TextButton(enabled = !aGuardar, onClick = { onAbrirMedicamento(medicamento.id) }) {
+                                            Text("Ver med.", color = UpcaBlue)
+                                        }
+                                    }
+                                    if (podeRetentar) {
+                                        TextButton(enabled = !aGuardar, onClick = { onRetentar(falha) }) {
+                                            Text("Tentar", color = UpcaBlue, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                    TextButton(enabled = !aGuardar, onClick = { onDescartar(falha) }) {
+                                        Text("Limpar", color = UpcaError)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (sincronizacao.pendentes.isNotEmpty()) {
+                    item {
+                        Text(
+                            "A aguardar ligação",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = UpcaBlue
+                        )
+                    }
+                    items(sincronizacao.pendentes.toList(), key = { "pendente-$it" }) { tomaId ->
+                        val toma = tomasPorId[tomaId]
+                        val medicamento = toma?.medicamentoId?.let { medsPorId[it] }
+                        val nomeMed = medicamento?.nome
+                            ?: toma?.medicamentoNome?.takeIf { it.isNotBlank() }
+                            ?: "Registo de toma"
+                        val dataMillis = toma?.prevista ?: toma?.realizada
+                        UpcaCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = UpcaBlueSoft,
+                            borderColor = UpcaBlue.copy(alpha = 0.25f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(nomeMed, style = MaterialTheme.typography.titleSmall, color = UpcaTitle)
+                                    Text(
+                                        listOfNotNull(
+                                            dataMillis?.let { formato.format(Date(it)) },
+                                            "Sincroniza quando houver internet"
+                                        ).joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = UpcaBlue
+                                    )
+                                }
+                                if (medicamento != null) {
+                                    TextButton(onClick = { onAbrirMedicamento(medicamento.id) }) {
+                                        Text("Ver", color = UpcaBlue)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            if (sincronizacao.falhas.size > 1) {
+                TextButton(enabled = !aGuardar, onClick = onDescartarTodas) {
+                    Text("Limpar todos", color = UpcaError)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onFechar) {
+                Text("Fechar", color = UpcaBlue, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
+}
+
+@Composable
 private fun DialogConfirmarExclusao(
     medicamento: Medicamento,
     aGuardar: Boolean,
@@ -486,7 +800,7 @@ private fun DialogConfirmarExclusao(
     onConfirmar: () -> Unit
 ) {
     AlertDialog(
-        containerColor = Color.White,
+        containerColor = UpcaSurface,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = { if (!aGuardar) onCancelar() },
         title = { Text("Excluir medicamento") },
@@ -520,7 +834,7 @@ private fun DialogTomaIndependente(
     var aEscolherHora by remember { mutableStateOf(false) }
 
     AlertDialog(
-        containerColor = Color.White,
+        containerColor = UpcaSurface,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = { if (!aGuardar) onCancelar() },
         title = { Text("Registar toma independente") },
@@ -585,7 +899,7 @@ private fun DialogTomaIndependente(
             is24Hour = true
         )
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { aEscolherHora = false },
             title = { Text("Hora da toma") },
@@ -632,7 +946,7 @@ private fun DialogEditarMedicamento(
     val fieldColors = upcaTextFieldColors()
 
     AlertDialog(
-        containerColor = Color.White,
+        containerColor = UpcaSurface,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = { if (!aGuardar) onCancelar() },
         title = { Text("Editar medicamento", style = MaterialTheme.typography.titleLarge) },
