@@ -1,10 +1,14 @@
 package pt.upcacare.app
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
@@ -33,6 +37,8 @@ import pt.upcacare.app.ui.login.AuthContent
 import pt.upcacare.app.ui.login.LoginViewState
 import pt.upcacare.app.ui.medicamentos.MedicamentosListaConteudo
 import pt.upcacare.app.ui.register.RegisterViewState
+import pt.upcacare.app.ui.saude.DiaPassos
+import pt.upcacare.app.ui.saude.PeriodoDiaPassos
 import pt.upcacare.app.ui.sinais.EstadoSinaisVitais
 import pt.upcacare.app.ui.sinais.PeriodoSinais
 import pt.upcacare.app.ui.sinais.RegistoSinalVital
@@ -291,5 +297,68 @@ class UpcaCareUiTest {
         composeRule.onNode(listaVertical)
             .performScrollToNode(hasText("Sem registos de peso nos últimos 30 dias."))
         composeRule.onNodeWithText("Sem registos de peso nos últimos 30 dias.").assertIsDisplayed()
+    }
+
+    @Test
+    fun atalhoPassosESaudeConteudo_exibemCapsulaEAlternamJanelaHistorico() {
+        var clicouAtalho = false
+        var clicouMeta = false
+
+        composeRule.setContent {
+            var janela by remember { mutableStateOf(JanelaPassos.SETE_DIAS) }
+            val estado = EstadoAtividadePassos(
+                aCarregar = false,
+                temPassos = true,
+                temDistancia = true,
+                temSegundoPlano = true,
+                passosHoje = 1_408L,
+                metrosHoje = 1_050.0,
+                blocosHoje = listOf(
+                    PeriodoDiaPassos("Madrugada", "00–06h", 0L),
+                    PeriodoDiaPassos("Manhã", "06–12h", 920L),
+                    PeriodoDiaPassos("Tarde", "12–18h", 488L),
+                    PeriodoDiaPassos("Noite", "18–24h", 0L)
+                ),
+                diasPeriodo = listOf(
+                    DiaPassos("2026-12-24", "Qui", "Qui, 24/12", 8_600L),
+                    DiaPassos("2026-12-25", "Sex", "Hoje, 25/12", 1_408L)
+                ),
+                metrosPeriodo = 7_450.0,
+                horaAtualizacao = "15:30"
+            )
+            UpcaCareTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    AtalhoPassosConteudo(
+                        passos = 1_408L,
+                        objetivo = 10_000,
+                        temPermissao = true,
+                        onClick = { clicouAtalho = true }
+                    )
+                    SaudeConteudo(
+                        estado = estado,
+                        objetivo = 10_000,
+                        janela = janela,
+                        mostrarDetalhes = true,
+                        suportaFixarWidget = true,
+                        onSelecionarJanela = { janela = it },
+                        onEditarObjetivo = { clicouMeta = true }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("1408/10000").assertIsDisplayed()
+        composeRule.onNodeWithText("Passos").assertIsDisplayed()
+        composeRule.onNodeWithText("1408/10000").performClick()
+        assertTrue(clicouAtalho)
+
+        composeRule.onNodeWithText("Atividade de hoje").assertIsDisplayed()
+        composeRule.onNodeWithText("Ritmo ao longo do dia").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Pico: Manhã").assertIsDisplayed()
+        composeRule.onNodeWithText("Histórico e tendências").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("30 dias").performScrollTo().performClick()
+        composeRule.onNodeWithText("Adicionar widget ao ecrã principal").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Alterar objetivo diário").performScrollTo().performClick()
+        assertTrue(clicouMeta)
     }
 }
