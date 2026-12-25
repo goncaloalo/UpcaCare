@@ -4,12 +4,15 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.functions.FirebaseFunctions
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -47,11 +50,13 @@ data class ExamesViewState(
 @HiltViewModel
 class ExamesViewModel @Inject constructor(
     private val exameRepository: ExameRepository,
+    private val auth: FirebaseAuth,
     @param:ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ExamesViewState())
     val uiState: StateFlow<ExamesViewState> = _uiState
+    private var observacaoJob: Job? = null
 
     init {
         carregarExames()
@@ -108,27 +113,34 @@ class ExamesViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(error = message)
     }
 
-    // Lê os exames do Firestore através do Repository
+    // Observa os exames do Firestore em tempo real através do Repository
     fun carregarExames() {
-        exameRepository.getExames().onEach { result ->
-            when (result) {
-                is ResultWrapper.Loading -> {
-                    _uiState.value = _uiState.value.copy(isLoading = true, erroLista = null)
-                }
-                is ResultWrapper.Success -> {
-                    _uiState.value = _uiState.value.copy(
-                        exames = result.data ?: emptyList(),
-                        isLoading = false
-                    )
-                }
-                is ResultWrapper.Error -> {
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        erroLista = result.message ?: "Não foi possível carregar os exames"
-                    )
-                }
+        observacaoJob?.cancel()
+        val uid = auth.currentUser?.uid
+        if (uid == null) {
+            _uiState.value = _uiState.value.copy(
+                exames = emptyList(),
+                isLoading = false,
+                erroLista = "Sessão não iniciada"
+            )
+            return
+        }
+        _uiState.value = _uiState.value.copy(isLoading = true, erroLista = null)
+        observacaoJob = exameRepository.observarExames(uid)
+            .onEach { lista ->
+                _uiState.value = _uiState.value.copy(
+                    exames = lista,
+                    isLoading = false,
+                    erroLista = null
+                )
             }
-        }.launchIn(viewModelScope)
+            .catch { erro ->
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    erroLista = erro.localizedMessage ?: "Não foi possível carregar os exames"
+                )
+            }
+            .launchIn(viewModelScope)
     }
 
     // Guarda um exame novo ou as alterações de um exame em edição
@@ -172,7 +184,6 @@ class ExamesViewModel @Inject constructor(
                     result.data?.let { id -> LembretesExames.agendar(context, id, local.timeInMillis, avisos) }
                     _uiState.value = _uiState.value.copy(isSaving = false)
                     limparFormulario()
-                    carregarExames()
                     onSuccess()
                 }
                 is ResultWrapper.Error -> {
@@ -192,7 +203,6 @@ class ExamesViewModel @Inject constructor(
                 is ResultWrapper.Loading -> {}
                 is ResultWrapper.Success -> {
                     LembretesExames.cancelar(context, id)
-                    carregarExames()
                 }
                 is ResultWrapper.Error -> {
                     _uiState.value = _uiState.value.copy(

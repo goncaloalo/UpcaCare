@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +56,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -85,10 +92,33 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
+private val ScanDocIcon: ImageVector = ImageVector.Builder(
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f
+).apply {
+    addPath(
+        pathData = addPathNodes("M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    )
+    addPath(
+        pathData = addPathNodes("M14 2v6h6M9 13h6M9 17h4"),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    )
+}.build()
+
 @Composable
 fun ExamesView(
     modifier: Modifier = Modifier,
-    navController: NavController = rememberNavController()
+    navController: NavController = rememberNavController(),
+    onDigitalizar: () -> Unit = {}
 ) {
 
     val viewModel: ExamesViewModel = hiltViewModel()
@@ -103,25 +133,58 @@ fun ExamesView(
             .background(UpcaBackground)
     ) {
         if (uiState.exames.isEmpty()) {
-            Text(
-                when {
-                    uiState.isLoading -> "A carregar exames…"
-                    uiState.erroLista != null -> "Erro: ${uiState.erroLista}"
-                    else -> "Ainda não há exames registados.\nCarregue no + para adicionar."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = UpcaMuted,
-                textAlign = TextAlign.Center,
+            Column(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(24.dp)
-            )
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
+            ) {
+                UpcaSecondaryButton(
+                    onClick = onDigitalizar,
+                    contentColor = UpcaBlue,
+                    borderColor = UpcaBlue.copy(alpha = 0.35f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(ScanDocIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Digitalizar convocatória/receita", fontWeight = FontWeight.SemiBold)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        when {
+                            uiState.isLoading -> "A carregar exames…"
+                            uiState.erroLista != null -> "Erro: ${uiState.erroLista}"
+                            else -> "Ainda não há exames registados.\nCarregue no + para adicionar."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = UpcaMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(24.dp)
+                    )
+                }
+            }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item {
+                    UpcaSecondaryButton(
+                        onClick = onDigitalizar,
+                        contentColor = UpcaBlue,
+                        borderColor = UpcaBlue.copy(alpha = 0.35f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(ScanDocIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Digitalizar convocatória/receita", fontWeight = FontWeight.SemiBold)
+                    }
+                }
                 items(uiState.exames, key = { it.id ?: it.hashCode() }) { exame ->
                     ExameCard(
                         exame = exame,

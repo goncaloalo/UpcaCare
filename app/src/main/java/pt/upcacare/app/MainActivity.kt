@@ -82,6 +82,7 @@ import pt.upcacare.app.ui.assistente.AssistenteView
 import pt.upcacare.app.ui.assistente.AtalhoAssistente
 import pt.upcacare.app.ui.calendario.CalendarioView
 import pt.upcacare.app.ui.components.MyTopBar
+import pt.upcacare.app.ui.documentos.DigitalizarDocumentoView
 import pt.upcacare.app.ui.exames.ExamesView
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import pt.upcacare.app.ui.home.HomeView
@@ -165,6 +166,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Exames.route -> "Exames"
                     Screen.Medicamentos.route -> "Medicamentos"
                     Screen.AdicionarMedicamento.route -> "Adicionar medicamento"
+                    Screen.DigitalizarDocumento.route -> "Digitalizar documento"
                     Screen.Alertas.route -> "Alertas e lembretes"
                     Screen.Profile.route -> "O meu perfil"
                     Screen.Login.route -> "Login"
@@ -495,7 +497,9 @@ class MainActivity : ComponentActivity() {
                                         onAdicionar = { navController.navigate(Screen.AdicionarMedicamento.route) }
                                     )
                                     2 -> CalendarioView()
-                                    3 -> ExamesView()
+                                    3 -> ExamesView(
+                                        onDigitalizar = { navController.navigate(Screen.DigitalizarDocumento.route) }
+                                    )
                                     4 -> ProfileView(onLogout = realizarLogout, onContaEliminada = irParaLogin)
                                 }
                             }
@@ -505,7 +509,7 @@ class MainActivity : ComponentActivity() {
                         }
                         ferramentas.forEach { ferramenta ->
                             composable("mais/" + ferramenta.rota) {
-                                ferramenta.conteudo()
+                                ferramenta.conteudo { rota -> navController.navigate(rota) }
                             }
                         }
                         composable(route = Screen.Assistente.route) {
@@ -534,7 +538,9 @@ class MainActivity : ComponentActivity() {
                             CalendarioView()
                         }
                         composable(route = Screen.Exames.route) {
-                            ExamesView()
+                            ExamesView(
+                                onDigitalizar = { navController.navigate(Screen.DigitalizarDocumento.route) }
+                            )
                         }
                         composable(route = Screen.Medicamentos.route) {
                             MedicamentosView(onAdicionar = { navController.navigate(Screen.AdicionarMedicamento.route) })
@@ -542,6 +548,15 @@ class MainActivity : ComponentActivity() {
                         composable(route = Screen.AdicionarMedicamento.route) {
                             AdicionarMedicamentoView(
                                 onGuardado = {
+                                    AtualizarTomasWorker.agendar(this@MainActivity)
+                                    navController.popBackStack()
+                                },
+                                onDigitalizar = { navController.navigate(Screen.DigitalizarDocumento.route) }
+                            )
+                        }
+                        composable(route = Screen.DigitalizarDocumento.route) {
+                            DigitalizarDocumentoView(
+                                onConcluido = {
                                     AtualizarTomasWorker.agendar(this@MainActivity)
                                     navController.popBackStack()
                                 }
@@ -577,6 +592,7 @@ sealed class Screen(val route: String) {
     object Exames : Screen("exames")
     object Medicamentos : Screen("medicamentos")
     object AdicionarMedicamento : Screen("adicionar-medicamento")
+    object DigitalizarDocumento : Screen("digitalizar-documento")
     object Profile : Screen("profile")
     object Alertas : Screen("alertas")
     object Assistente : Screen("assistente")

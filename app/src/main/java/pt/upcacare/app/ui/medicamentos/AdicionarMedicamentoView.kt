@@ -224,11 +224,34 @@ private val ChevronUpIcon: ImageVector = ImageVector.Builder(
     )
 }.build()
 
+private val ScanReceitaIcon: ImageVector = ImageVector.Builder(
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f
+).apply {
+    addPath(
+        pathData = addPathNodes("M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    )
+    addPath(
+        pathData = addPathNodes("M14 2v6h6M9 13h6M9 17h4"),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    )
+}.build()
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AdicionarMedicamentoView(
 
     onGuardado: () -> Unit,
+    onDigitalizar: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val viewModel: MedicamentosViewModel = hiltViewModel()
@@ -560,18 +583,39 @@ fun AdicionarMedicamentoView(
     val periodoInvalido = dataFimMillis != null && dataFimMillis!! < dataInicioMillis
 
     if (!modoManual) {
-        LeitorCodigoEmbalagem(
-            aProcessar = aLer || aConsultarEan || aPreencher,
-            pausado = apresentacoes.isNotEmpty() || codigoSemRegisto != null || erro != null,
-            erro = erro,
-            onCodigoLido = ::processarCodigoLido,
-            onTentarNovamente = { erro = null },
-            onInserirManualmente = {
-                erro = null
-                modoManual = true
-            },
+        Column(
             modifier = modifier
-        )
+                .fillMaxSize()
+                .background(UpcaBackground)
+        ) {
+            UpcaSecondaryButton(
+                enabled = !aLer && !aPreencher && !aConsultarEan,
+                contentColor = UpcaBlue,
+                borderColor = UpcaBlue.copy(alpha = 0.35f),
+                onClick = onDigitalizar,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+            ) {
+                Icon(ScanReceitaIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Ler receita médica (foto/PDF)", fontWeight = FontWeight.SemiBold)
+            }
+            LeitorCodigoEmbalagem(
+                aProcessar = aLer || aConsultarEan || aPreencher,
+                pausado = apresentacoes.isNotEmpty() || codigoSemRegisto != null || erro != null,
+                erro = erro,
+                onCodigoLido = ::processarCodigoLido,
+                onTentarNovamente = { erro = null },
+                onInserirManualmente = {
+                    erro = null
+                    modoManual = true
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+        }
     } else Column(
         modifier = modifier
             .fillMaxSize()
@@ -581,6 +625,17 @@ fun AdicionarMedicamentoView(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        UpcaSecondaryButton(
+            enabled = !aLer && !aGuardar && !aPreencher,
+            contentColor = UpcaBlue,
+            borderColor = UpcaBlue.copy(alpha = 0.35f),
+            onClick = onDigitalizar,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(ScanReceitaIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Ler receita médica (foto/PDF)", fontWeight = FontWeight.SemiBold)
+        }
         UpcaCard(Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(16.dp),
