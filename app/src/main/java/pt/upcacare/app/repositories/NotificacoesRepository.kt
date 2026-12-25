@@ -70,10 +70,11 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
                 if (erro != null) {
                     close(erro)
                 } else {
+                    val ativas = snapshot?.getBoolean("notificacoesAtivas") ?: true
                     trySend(
                         PreferenciasAlertas(
-                            notificacoesAtivas = snapshot?.getBoolean("notificacoesAtivas") ?: true,
-                            alertasPendentes = snapshot?.getBoolean("alertasPendentes") ?: true
+                            notificacoesAtivas = ativas,
+                            alertasPendentes = ativas && (snapshot?.getBoolean("alertasPendentes") ?: true)
                         )
                     )
                 }
@@ -83,10 +84,11 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
     ) { alertas, prefs -> RegistoAlertas(alertas, prefs) }
 
     suspend fun atualizarPreferencias(uid: String, notificacoesAtivas: Boolean, alertasPendentes: Boolean) {
+        val alertasEfetivos = notificacoesAtivas && alertasPendentes
         preferencias(uid).set(
             mapOf(
                 "notificacoesAtivas" to notificacoesAtivas,
-                "alertasPendentes" to alertasPendentes
+                "alertasPendentes" to alertasEfetivos
             ),
             com.google.firebase.firestore.SetOptions.merge()
         ).await()
@@ -102,11 +104,28 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
     suspend fun marcarTodasComoLidas(uid: String) {
         val naoLidas = utente(uid).collection("notificacoes").whereEqualTo("estado", "nao_lida").get().await()
         if (naoLidas.isEmpty) return
-        val batch = db.batch()
-        naoLidas.documents.forEach {
-            batch.update(it.reference, "estado", "lida", "dataLeitura", FieldValue.serverTimestamp())
+        // O Firestore limita cada WriteBatch a 500 operações.
+        naoLidas.documents.chunked(450).forEach { lote ->
+            val batch = db.batch()
+            lote.forEach {
+                batch.update(it.reference, "estado", "lida", "dataLeitura", FieldValue.serverTimestamp())
+            }
+            batch.commit().await()
         }
-        batch.commit().await()
+    }
+
+    suspend fun apagar(uid: String, id: String) {
+        utente(uid).collection("notificacoes").document(id).delete().await()
+    }
+
+    suspend fun apagarTodas(uid: String) {
+        val todas = utente(uid).collection("notificacoes").get().await()
+        if (todas.isEmpty) return
+        todas.documents.chunked(450).forEach { lote ->
+            val batch = db.batch()
+            lote.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+        }
     }
 
     /**
@@ -118,8 +137,12 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
         val user = utente(uid)
         val prefs = preferencias(uid).get().await()
         val ativas = prefs.getBoolean("notificacoesAtivas") ?: true
-        val alertas = prefs.getBoolean("alertasPendentes") ?: true
-        if (!ativas) return
+        val alertas = ativas && (prefs.getBoolean("alertasPendentes") ?: true)
+        NotificacoesHelper.definirNotificacoesAtivas(context, uid, ativas)
+        if (!ativas) {
+            NotificacoesHelper.definirSobreposicaoAtiva(context, uid, false)
+            return
+        }
 
         val agora = System.currentTimeMillis()
         val formatoHora = DateFormat.getTimeInstance(DateFormat.SHORT)
