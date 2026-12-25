@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Coração inferior invertido (borgonha escuro) -->
+    <path
+        android:fillColor="#7C2526"
+        android:pathData="M24,10.5 C19,15 6,23 6,31.5 C6,37.5 10.6,41.5 15.8,41.5 C19.4,41.5 22.3,39.5 24,36.4 C25.7,39.5 28.6,41.5 32.2,41.5 C37.4,41.5 42,37.5 42,31.5 C42,23 29,15 24,10.5 Z" />
+    <!-- Coração superior direito (coral vibrante) -->
+    <path
+        android:fillColor="#FF5A52"
+        android:pathData="M24,37.5 C19,33 6,25 6,16.5 C6,10.5 10.6,6.5 15.8,6.5 C19.4,6.5 22.3,8.5 24,11.6 C25.7,8.5 28.6,6.5 32.2,6.5 C37.4,6.5 42,10.5 42,16.5 C42,25 29,33 24,37.5 Z" />
+</vector>
