@@ -69,7 +69,8 @@ class MedicamentosViewModel @Inject constructor(
         dataInicio: Date,
         dataFim: Date?,
         diasSemana: List<Int> = emptyList(),
-        intervaloDias: Int = 1
+        intervaloDias: Int = 1,
+        horariosPorDia: Map<Int, List<String>> = emptyMap()
     ): String {
         require(nome.isNotBlank())
         return repositorio.adicionar(
@@ -82,7 +83,8 @@ class MedicamentosViewModel @Inject constructor(
             dataInicio = dataInicio,
             dataFim = dataFim,
             diasSemana = diasSemana,
-            intervaloDias = intervaloDias
+            intervaloDias = intervaloDias,
+            horariosPorDia = horariosPorDia
         )
     }
 
@@ -116,7 +118,8 @@ class MedicamentosViewModel @Inject constructor(
         frequencia: String,
         horarios: List<String>,
         diasSemana: List<Int> = medicamento.diasSemana,
-        intervaloDias: Int = medicamento.intervaloDias
+        intervaloDias: Int = medicamento.intervaloDias,
+        horariosPorDia: Map<Int, List<String>> = medicamento.horariosPorDia
     ) {
         require(nome.isNotBlank())
         repositorio.editar(
@@ -128,7 +131,8 @@ class MedicamentosViewModel @Inject constructor(
             frequencia = frequencia.trim(),
             horarios = horarios.map { it.trim() }.filter { it.isNotBlank() },
             diasSemana = diasSemana,
-            intervaloDias = intervaloDias
+            intervaloDias = intervaloDias,
+            horariosPorDia = horariosPorDia
         )
     }
 
