@@ -1,10 +1,23 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
-const { normalizarGtin, registoDeProduto, criarCacheTtl } = require("./lib");
+const { GoogleGenAI } = require("@google/genai");
+const {
+  normalizarGtin,
+  registoDeProduto,
+  criarCacheTtl,
+  SCHEMA_RESPOSTA_ASSISTENTE,
+  validarPedidoAssistente,
+  extrairRespostaAssistente,
+  statusDeErroGemini
+} = require("./lib");
 
 const apiKey = defineSecret("MYHEALTHBOX_API_KEY");
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
-const GEMINI_MODEL = "gemini-2.5-flash";
+const GEMINI_MODEL = "gemini-helium";
+
+function criarClienteGemini() {
+  return new GoogleGenAI({ apiKey: geminiApiKey.value() });
+}
 
 // Cache limitada em memória para evitar chamadas repetidas em instâncias quentes.
 const cacheRegistos = criarCacheTtl(500, 24 * 60 * 60 * 1000);
@@ -138,44 +151,26 @@ exports.simplificarPreparacaoExame = onCall({
 
   const promptUtilizador = (nomeExame ? `Exame: ${nomeExame}\n` : "") + `Instruções originais:\n${preparacao}`;
 
-  let resposta;
+  let texto;
   try {
-    resposta = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": geminiApiKey.value()
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: promptSistema }] },
-          contents: [{ role: "user", parts: [{ text: promptUtilizador }] }],
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 400
-          }
-        }),
-        redirect: "error",
-        signal: AbortSignal.timeout(15000)
+    const client = criarClienteGemini();
+    const interaction = await client.interactions.create({
+      model: GEMINI_MODEL,
+      system_instruction: promptSistema,
+      input: promptUtilizador,
+      store: false,
+      generation_config: {
+        max_output_tokens: 400
       }
-    );
-  } catch {
+    });
+    texto = interaction.output_text?.trim();
+  } catch (erro) {
+    const status = statusDeErroGemini(erro);
+    if (status === 402 || status === 429) {
+      throw new HttpsError("resource-exhausted", "Limite de simplificações atingido. Tente mais tarde.");
+    }
     throw new HttpsError("unavailable", "Não foi possível contactar o serviço de simplificação.");
   }
-
-  if ([402, 429].includes(resposta.status)) {
-    throw new HttpsError("resource-exhausted", "Limite de simplificações atingido. Tente mais tarde.");
-  }
-  if (!resposta.ok) {
-    throw new HttpsError("unavailable", "O serviço de simplificação está temporariamente indisponível.");
-  }
-
-  const json = await resposta.json();
-  const texto = json?.candidates?.[0]?.content?.parts
-    ?.map(parte => parte?.text || "")
-    .join("")
-    .trim();
 
   if (!texto) {
     throw new HttpsError("unavailable", "Não foi possível gerar uma versão simplificada.");
@@ -183,4 +178,86 @@ exports.simplificarPreparacaoExame = onCall({
 
   guardarCache(chaveCache, texto);
   return { simplificada: texto };
+});
+
+exports.perguntarAssistente = onCall({
+  region: "europe-west1",
+  secrets: [geminiApiKey],
+  timeoutSeconds: 30,
+  maxInstances: 2
+}, async request => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Inicie sessão para conversar com o assistente.");
+  }
+
+  const validado = validarPedidoAssistente(request.data);
+  if (validado.erro) {
+    throw new HttpsError("invalid-argument", validado.erro);
+  }
+
+  const promptSistema =
+    "És o assistente da aplicação UpcaCare, dedicado a ajudar utentes (incluindo idosos) " +
+    "a consultar os seus medicamentos, horários de tomas, exames, stock, receitas, alertas e adesão.\n" +
+    "Regras obrigatórias:\n" +
+    "- Responde sempre em português europeu simples, educado e direto, com frases curtas.\n" +
+    "- Usa listas com '• ' quando enumerares vários itens; nunca uses markdown com asteriscos ou negrito.\n" +
+    "- Baseia-te APENAS nos dados do utente fornecidos no contexto. Se algo não estiver registado, diz claramente que não consta nos registos.\n" +
+    "- NUNCA faças diagnósticos, NUNCA recomendes iniciar, alterar, suspender ou dobrar medicação, e NUNCA avalies sintomas clínicos.\n" +
+    "- Perante sintomas, efeitos secundários ou dúvidas clínicas, indica falar com o médico ou farmacêutico, SNS 24 (808 24 24 24) ou 112 em emergência.\n" +
+    "- Escolhe 'atalho' apenas quando abrir uma secção da aplicação ajudar diretamente o utente.";
+
+  const entrada = validado.contexto
+    ? `Dados atuais do utente:\n${validado.contexto}\n\nPergunta do utente:\n${validado.pergunta}`
+    : validado.pergunta;
+
+  const client = criarClienteGemini();
+  const chamarGemini = previousId =>
+    client.interactions.create({
+      model: GEMINI_MODEL,
+      system_instruction: promptSistema,
+      input: entrada,
+      ...(previousId ? { previous_interaction_id: previousId } : {}),
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: SCHEMA_RESPOSTA_ASSISTENTE
+      },
+      generation_config: {
+        max_output_tokens: 500
+      }
+    });
+
+  let interaction;
+  try {
+    interaction = await chamarGemini(validado.previousInteractionId);
+  } catch (erro) {
+    const status = statusDeErroGemini(erro);
+    // Se a interação anterior expirou ou já não existe, tenta uma nova conversa limpa.
+    if (validado.previousInteractionId && (status === 400 || status === 404)) {
+      try {
+        interaction = await chamarGemini(null);
+      } catch (erroRetry) {
+        const statusRetry = statusDeErroGemini(erroRetry);
+        if (statusRetry === 402 || statusRetry === 429) {
+          throw new HttpsError("resource-exhausted", "Limite de perguntas atingido. Tente mais tarde.");
+        }
+        throw new HttpsError("unavailable", "O assistente inteligente está temporariamente indisponível.");
+      }
+    } else if (status === 402 || status === 429) {
+      throw new HttpsError("resource-exhausted", "Limite de perguntas atingido. Tente mais tarde.");
+    } else {
+      throw new HttpsError("unavailable", "Não foi possível contactar o assistente inteligente.");
+    }
+  }
+
+  const parsed = extrairRespostaAssistente(interaction?.output_text);
+  if (!parsed) {
+    throw new HttpsError("unavailable", "Não foi possível gerar uma resposta neste momento.");
+  }
+
+  return {
+    resposta: parsed.resposta,
+    atalho: parsed.atalho,
+    interactionId: interaction?.id || null
+  };
 });

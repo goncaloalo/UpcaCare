@@ -2,6 +2,8 @@ package pt.upcacare.app.ui.assistente
 
 import com.google.firebase.Timestamp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pt.upcacare.app.models.Exame
@@ -169,6 +171,29 @@ class MotorAssistenteTest {
     fun devolveFallbackParaPerguntaDesconhecida() {
         val resp = responderPergunta("qual vai ser o tempo em Lisboa?", dadosBase, agora, fuso)
         assertTrue(resp.texto.contains("Não percebi"))
+        assertFalse(resp.reconhecida)
+    }
+
+    @Test
+    fun identificaPerguntaClinicaRestritaEMapeiaAtalhos() {
+        assertTrue(ehPerguntaClinicaRestrita("Posso dobrar dose de ibuprofeno?"))
+        assertFalse(ehPerguntaClinicaRestrita("Organiza-me o dia de amanhã"))
+        assertEquals(AtalhoAssistente.EXAMES, atalhoDeNome("exames"))
+        assertEquals(AtalhoAssistente.STOCK, atalhoDeNome("STOCK"))
+        assertNull(atalhoDeNome("INEXISTENTE"))
+        assertNull(atalhoDeNome(null))
+    }
+
+    @Test
+    fun constroiContextoCompletoParaAssistenteIa() {
+        val contexto = construirContextoAssistente(dadosBase, agora, fuso)
+        assertTrue(contexto.contains("Utente: Gonçalo"))
+        assertTrue(contexto.contains("Ben-u-ron"))
+        assertTrue(contexto.contains("Análises clínicas"))
+        assertTrue(contexto.contains("STOCK BAIXO"))
+        assertTrue(contexto.contains("expirada"))
+        assertTrue(contexto.contains("Alertas por ler (1)"))
+        assertTrue(contexto.contains("Adesão (últimos 7 dias): 50%"))
     }
 
     @Test
