@@ -29,7 +29,7 @@ data class PreferenciasAlertas(
 )
 
 // Dados de uma toma para o aviso em ecrã inteiro
-data class DadosToma(val id: String, val nome: String, val hora: Long)
+data class DadosToma(val id: String, val nome: String, val hora: Long, val medicamentoId: String? = null)
 
 data class RegistoAlertas(
     val alertas: List<Alerta> = emptyList(),
@@ -156,6 +156,7 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
             if (prevista > agora || agora - prevista > JANELA_TOMAS_MS) continue
             if (RegistoTomaPendente.aguardaSincronizacao(context, uid, toma.id)) continue
             val nome = toma.getString("medicamentoNome") ?: "medicamento"
+            val medicamentoId = toma.getString("medicamentoId")
             val hora = formatoHora.format(Date(prevista))
             val avisos = user.collection("notificacoes")
 
@@ -164,7 +165,7 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
             if (adiadaAte != null) {
                 if (agora >= adiadaAte) {
                     val mensagem = "Já pode tomar $nome (das $hora)."
-                    emitir(context, avisos, toma.id.hashCode(), "Hora da toma", mensagem, "toma", toma.id, DadosToma(toma.id, nome, prevista))
+                    emitir(context, avisos, toma.id.hashCode(), "Hora da toma", mensagem, "toma", toma.id, DadosToma(toma.id, nome, prevista, medicamentoId))
                     toma.reference.update(
                         "adiadaAte", FieldValue.delete(),
                         "notificadaEm", Timestamp.now(),
@@ -176,12 +177,12 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
 
             if (toma.getTimestamp("notificadaEm") == null) {
                 val mensagem = "Está na hora de tomar $nome ($hora)."
-                emitir(context, avisos, toma.id.hashCode(), "Hora da toma", mensagem, "toma", toma.id, DadosToma(toma.id, nome, prevista))
+                emitir(context, avisos, toma.id.hashCode(), "Hora da toma", mensagem, "toma", toma.id, DadosToma(toma.id, nome, prevista, medicamentoId))
                 toma.reference.update("notificadaEm", Timestamp.now()).await()
             }
             if (alertas && agora - prevista >= ATRASO_ALERTA_MS && toma.getTimestamp("alertaEm") == null) {
                 val mensagem = "Ainda não confirmou a toma de $nome das $hora."
-                emitir(context, avisos, toma.id.hashCode(), "Toma pendente", mensagem, "toma_pendente", toma.id, DadosToma(toma.id, nome, prevista))
+                emitir(context, avisos, toma.id.hashCode(), "Toma pendente", mensagem, "toma_pendente", toma.id, DadosToma(toma.id, nome, prevista, medicamentoId))
                 toma.reference.update("alertaEm", Timestamp.now()).await()
             }
         }
@@ -229,7 +230,16 @@ class NotificacoesRepository @Inject constructor(private val db: FirebaseFiresto
     ) {
         if (toma != null) {
             val uid = notificacoes.parent?.id ?: return
-            NotificacoesHelper.mostrarToma(context, uid, toma.id, toma.nome, toma.hora, titulo, mensagem)
+            NotificacoesHelper.mostrarToma(
+                context,
+                uid,
+                toma.id,
+                toma.nome,
+                toma.hora,
+                titulo,
+                mensagem,
+                toma.medicamentoId
+            )
         } else {
             NotificacoesHelper.mostrar(context, idNotificacao, titulo, mensagem)
         }

@@ -76,6 +76,9 @@ fun AlertasView(modifier: Modifier = Modifier) {
     var sobreposicaoAtiva by remember(uid) {
         mutableStateOf(uid?.let { NotificacoesHelper.sobreposicaoAtiva(context, it) } ?: true)
     }
+    var falarAlarmeAtivo by remember(uid) {
+        mutableStateOf(uid?.let { NotificacoesHelper.falarAlarmeAtivo(context, it) } ?: false)
+    }
 
     val alertas = registo?.alertas.orEmpty()
     val preferencias = registo?.preferencias
@@ -175,6 +178,30 @@ fun AlertasView(modifier: Modifier = Modifier) {
                         onCheckedChange = { ativa ->
                             uid?.let { NotificacoesHelper.definirSobreposicaoAtiva(context, it, ativa) }
                             sobreposicaoAtiva = ativa
+                        }
+                    )
+                }
+                HorizontalDivider(color = UpcaBorder)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Ler aviso em voz alta no alarme", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Anuncia o nome do medicamento em voz alta quando o alarme toca.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = UpcaMuted
+                        )
+                    }
+                    Switch(
+                        enabled = viewModel.temSessao && preferencias != null && notificacoesAtivas,
+                        checked = notificacoesAtivas && falarAlarmeAtivo,
+                        colors = upcaSwitchColors(),
+                        onCheckedChange = { ativo ->
+                            uid?.let { NotificacoesHelper.definirFalarAlarmeAtivo(context, it, ativo) }
+                            falarAlarmeAtivo = ativo
                         }
                     )
                 }

@@ -8,6 +8,7 @@ import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
 import kotlinx.coroutines.withTimeoutOrNull
+import pt.upcacare.app.ui.assistente.HistoricoAssistenteStore
 import pt.upcacare.app.widget.WidgetTomas
 
 object SessaoHelper {
@@ -21,18 +22,27 @@ object SessaoHelper {
             }
         }
         auth.signOut()
+        HistoricoAssistenteStore.limpar()
         AlarmesTomas.cancelarTodos(app)
+        app.getSystemService(android.app.NotificationManager::class.java).cancelAll()
         WidgetTomas.limpar(app)
+        runCatching { File(app.cacheDir, "relatorios").deleteRecursively() }
+        runCatching { File(app.cacheDir, "camara").deleteRecursively() }
     }
 
     fun limparDadosLocaisConta(context: Context, uid: String) {
         val app = context.applicationContext
+        app.getSharedPreferences("objetivo_passos", Context.MODE_PRIVATE).edit().remove(uid).apply()
+        val widget = app.getSharedPreferences("widget_passos", Context.MODE_PRIVATE)
+        if (widget.getString("uid", null) == uid) widget.edit().clear().apply()
         val hash = MessageDigest.getInstance("SHA-256")
             .digest(uid.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
 
         runCatching { File(app.noBackupFilesDir, "fotos_medicamentos/$hash").deleteRecursively() }
         runCatching { File(app.noBackupFilesDir, "cofre/$hash").deleteRecursively() }
+        runCatching { File(app.cacheDir, "relatorios").deleteRecursively() }
+        runCatching { File(app.cacheDir, "camara").deleteRecursively() }
         runCatching {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             val alias = "upcacare.cofre.v1.$hash"
@@ -44,6 +54,7 @@ object SessaoHelper {
             app.getSharedPreferences("preferencias_notificacoes", Context.MODE_PRIVATE).edit()
                 .remove("notificacoes_ativas_$uid")
                 .remove("sobreposicao_alarme_$uid")
+                .remove("falar_alarme_$uid")
                 .apply()
         }
         runCatching {
@@ -52,7 +63,9 @@ object SessaoHelper {
                 .apply()
         }
         runCatching { WorkManager.getInstance(app).cancelAllWorkByTag("registos-toma-utente:$uid") }
+        HistoricoAssistenteStore.limpar()
         AlarmesTomas.cancelarTodos(app)
+        app.getSystemService(android.app.NotificationManager::class.java).cancelAll()
         WidgetTomas.limpar(app)
     }
 }

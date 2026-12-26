@@ -42,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -60,6 +59,8 @@ import pt.upcacare.app.ui.theme.UpcaBackground
 import pt.upcacare.app.ui.theme.UpcaBlue
 import pt.upcacare.app.ui.theme.UpcaError
 import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSurface
+import pt.upcacare.app.ui.theme.UpcaTitle
 
 @Composable
 fun FotosView(modifier: Modifier = Modifier) {
@@ -213,11 +214,13 @@ fun FotosView(modifier: Modifier = Modifier) {
     }
     if (confirmarRemocao && medicamento != null) {
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
+            titleContentColor = UpcaTitle,
+            textContentColor = UpcaTitle,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { confirmarRemocao = false },
-            title = { Text("Remover fotografia?") },
-            text = { Text(rotuloMedicamento(medicamento)) },
+            title = { Text("Remover fotografia?", color = UpcaTitle) },
+            text = { Text(rotuloMedicamento(medicamento), color = UpcaTitle) },
             confirmButton = {
                 UpcaPrimaryButton(
                     containerColor = UpcaError,
@@ -246,10 +249,12 @@ private fun FotoAmpliada(imagem: Bitmap, nome: String, onFechar: () -> Unit) {
         posicao = if (escala == 1f) Offset.Zero else posicao + deslocamento
     }
     AlertDialog(
-        containerColor = Color.White,
+        containerColor = UpcaSurface,
+        titleContentColor = UpcaTitle,
+        textContentColor = UpcaTitle,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = onFechar,
-        title = { Text(nome) },
+        title = { Text(nome, color = UpcaTitle) },
         text = {
             Column {
                 Box(Modifier.fillMaxWidth().height(320.dp).clipToBounds().transformable(estado)) {

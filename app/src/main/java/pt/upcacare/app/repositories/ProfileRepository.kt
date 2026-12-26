@@ -140,44 +140,37 @@ class ProfileRepository @Inject constructor(
             firebaseUser.reauthenticate(credencial).await()
 
             val userRef = db.collection("users").document(uid)
-            // Respeita as regras de produção do Firestore: apaga o que é permitido e faz remoção lógica no restante.
-            for (sub in listOf("exames", "notificacoes", "preferenciasNotificacao")) {
-                runCatching {
-                    val docs = userRef.collection(sub).get().await().documents
-                    docs.chunked(450).forEach { lote ->
+            // Limpeza repetível. Preservar apenas o histórico lógico e a auditoria.
+            for (sub in listOf("exames", "notificacoes", "preferenciasNotificacao", "registosSaude", "lembretes", "alergias", "doencasCronicas", "tomas", "medicamentos")) {
+                val colecao = userRef.collection(sub)
+                val consulta = if (sub == "tomas") colecao.whereEqualTo("estado", "pendente") else colecao
+                val docs = consulta.get(com.google.firebase.firestore.Source.SERVER).await().documents
+                if (sub == "doencasCronicas") for (doc in docs) {
+                    val valores = doc.reference.collection("valoresSaude")
+                    while (true) {
+                        val lote = valores.limit(400).get(com.google.firebase.firestore.Source.SERVER).await()
+                        if (lote.isEmpty) break
                         val batch = db.batch()
-                        lote.forEach { batch.delete(it.reference) }
+                        lote.documents.forEach { batch.delete(it.reference) }
                         batch.commit().await()
                     }
                 }
-            }
-            runCatching {
-                val pendentes = userRef.collection("tomas").whereEqualTo("estado", "pendente").get().await().documents
-                pendentes.chunked(450).forEach { lote ->
+                docs.chunked(400).forEach { lote ->
                     val batch = db.batch()
-                    lote.forEach { batch.delete(it.reference) }
+                    lote.forEach {
+                        if (sub == "medicamentos") batch.update(it.reference, "estado", "removido")
+                        else batch.delete(it.reference)
+                    }
                     batch.commit().await()
                 }
             }
-            runCatching {
-                val meds = userRef.collection("medicamentos").get().await().documents
-                meds.chunked(450).forEach { lote ->
-                    val batch = db.batch()
-                    lote.forEach { batch.update(it.reference, "estado", "removido") }
-                    batch.commit().await()
+            userRef.collection("auditoria").document("eliminar-conta").let { ref ->
+                if (!ref.get(com.google.firebase.firestore.Source.SERVER).await().exists()) {
+                    ref.set(mapOf("dataHora" to FieldValue.serverTimestamp(), "acao" to "eliminar conta",
+                        "entidade" to "users", "idEntidade" to uid)).await()
                 }
             }
-            runCatching { userRef.update("estado", "inativo").await() }
-            runCatching {
-                userRef.collection("auditoria").add(
-                    mapOf(
-                        "dataHora" to FieldValue.serverTimestamp(),
-                        "acao" to "eliminar conta",
-                        "entidade" to "users",
-                        "idEntidade" to uid
-                    )
-                ).await()
-            }
+            userRef.set(mapOf("estado" to "inativo", "email" to null)).await()
             firebaseUser.delete().await()
             SessaoHelper.limparDadosLocaisConta(context, uid)
             emit(ResultWrapper.Success(Unit))

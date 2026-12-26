@@ -33,19 +33,22 @@ import pt.upcacare.app.ui.theme.UpcaLabel
 import pt.upcacare.app.ui.theme.UpcaMuted
 import pt.upcacare.app.ui.theme.UpcaTitle
 
-internal class Ferramenta(val rota: String, val titulo: String, val grupo: String, val conteudo: @Composable () -> Unit)
+internal class Ferramenta(val rota: String, val titulo: String, val grupo: String, val conteudo: @Composable ((String) -> Unit) -> Unit)
 
 internal val ferramentas = listOf(
-    Ferramenta("stock", "Stock de medicamentos", "Medicação") { pt.upcacare.app.ui.stock.StockView() },
-    Ferramenta("receitas", "Renovação de receitas", "Medicação") { pt.upcacare.app.ui.stock.ReceitasView() },
-    Ferramenta("fotos", "Fotografias das embalagens", "Medicação") { pt.upcacare.app.ui.fotos.FotosView() },
-    Ferramenta("farmacias", "Farmácias", "Medicação") { Farmacias() },
-    Ferramenta("adesao", "Estatísticas de adesão", "Acompanhamento") { pt.upcacare.app.ui.estatisticas.EstatisticasView() },
-    Ferramenta("historico", "Histórico", "Acompanhamento") { pt.upcacare.app.ui.historico.HistoricoView() },
-    Ferramenta("relatorio", "Relatório em PDF", "Acompanhamento") { pt.upcacare.app.ui.relatorio.RelatorioView() },
-    Ferramenta("saude", "Health Connect", "Acompanhamento") { SaudeView() },
-    Ferramenta("cartao", "Cartão de emergência", "Dados pessoais") { pt.upcacare.app.ui.emergencia.EmergenciaView() },
-    Ferramenta("cofre", "Cofre de documentos", "Dados pessoais") { pt.upcacare.app.ui.cofre.CofreView() }
+    Ferramenta("stock", "Stock de medicamentos", "Medicação") { _ -> pt.upcacare.app.ui.stock.StockView() },
+    Ferramenta("receitas", "Renovação de receitas", "Medicação") { navegar ->
+        pt.upcacare.app.ui.stock.ReceitasView(onDigitalizar = { navegar(Screen.DigitalizarDocumento.route) })
+    },
+    Ferramenta("fotos", "Fotografias das embalagens", "Medicação") { _ -> pt.upcacare.app.ui.fotos.FotosView() },
+    Ferramenta("farmacias", "Farmácias", "Medicação") { _ -> Farmacias() },
+    Ferramenta("adesao", "Estatísticas de adesão", "Acompanhamento") { _ -> pt.upcacare.app.ui.estatisticas.EstatisticasView() },
+    Ferramenta("historico", "Histórico", "Acompanhamento") { _ -> pt.upcacare.app.ui.historico.HistoricoView() },
+    Ferramenta("sinais", "Sinais vitais", "Acompanhamento") { _ -> pt.upcacare.app.ui.sinais.SinaisVitaisView() },
+    Ferramenta("relatorio", "Relatório em PDF", "Acompanhamento") { _ -> pt.upcacare.app.ui.relatorio.RelatorioView() },
+    Ferramenta("saude", "Passos e atividade", "Acompanhamento") { _ -> SaudeView() },
+    Ferramenta("cartao", "Cartão de emergência", "Dados pessoais") { _ -> pt.upcacare.app.ui.emergencia.EmergenciaView() },
+    Ferramenta("cofre", "Cofre de documentos", "Dados pessoais") { _ -> pt.upcacare.app.ui.cofre.CofreView() }
 )
 
 @Composable

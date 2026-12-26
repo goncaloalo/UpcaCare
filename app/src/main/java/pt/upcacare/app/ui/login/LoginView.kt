@@ -122,9 +122,9 @@ fun LoginView(
     )
 }
 
-// Só o desenho do ecrã (sem ViewModel), para a pré-visualização funcionar
+// Só o desenho do ecrã (sem ViewModel), para a pré-visualização e os testes de UI funcionarem
 @Composable
-private fun AuthContent(
+internal fun AuthContent(
     loginState: LoginViewState,
     registerState: RegisterViewState,
     onLoginEmailChange: (String) -> Unit,

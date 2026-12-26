@@ -418,7 +418,7 @@ fun ProfileView(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Esta ação é irreversível. Serão eliminados os seus medicamentos, tomas, exames, alertas, fotografias e documentos do cofre neste dispositivo.",
+                        "Esta ação é irreversível. Apaga o perfil pessoal, sinais vitais, tomas pendentes, exames, alertas, fotos e cofre neste dispositivo. Mantemos a auditoria, o histórico de tomas e os medicamentos marcados como removidos. Se a operação for interrompida, volte a tentar.",
                         style = MaterialTheme.typography.bodySmall,
                         color = UpcaMuted
                     )
