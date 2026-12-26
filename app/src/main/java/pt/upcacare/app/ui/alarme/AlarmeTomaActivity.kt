@@ -1,14 +1,19 @@
 package pt.upcacare.app.ui.alarme
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.tts.TextToSpeech
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -30,24 +36,31 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import pt.upcacare.app.repositories.NotificacoesHelper
 import pt.upcacare.app.repositories.RegistoTomaPendente
 import pt.upcacare.app.repositories.TomaAcoes
+import pt.upcacare.app.ui.fotos.FotosLocais
 import pt.upcacare.app.ui.theme.UpcaBackground
 import pt.upcacare.app.ui.theme.UpcaBlue
 import pt.upcacare.app.ui.theme.UpcaBorder
@@ -64,11 +77,17 @@ import java.util.Date
 import java.util.Locale
 
 class AlarmeTomaActivity : ComponentActivity() {
-    private var uid: String? = null
+    private var uid by mutableStateOf<String?>(null)
     private var tomaId by mutableStateOf<String?>(null)
+    private var medicamentoId by mutableStateOf<String?>(null)
     private var nome by mutableStateOf("")
     private var hora by mutableStateOf(0L)
     private var abrirAdiar by mutableStateOf(false)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var ttsAlarme: TextToSpeech? = null
+
+    @Volatile
+    private var libertado = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,10 +103,107 @@ class AlarmeTomaActivity : ComponentActivity() {
                 var aProcessar by remember { mutableStateOf(false) }
                 var erro by remember { mutableStateOf<String?>(null) }
 
+                LaunchedEffect(tomaId, nome) {
+                    pararLibertarTts()
+                    val utente = uid
+                    val nomeMed = nome.trim()
+                    val idAtual = tomaId
+                    if (!libertado &&
+                        !utente.isNullOrBlank() &&
+                        nomeMed.isNotEmpty() &&
+                        NotificacoesHelper.falarAlarmeAtivo(applicationContext, utente)
+                    ) {
+                        try {
+                            var motor: TextToSpeech? = null
+                            motor = TextToSpeech(applicationContext) { status ->
+                                mainHandler.post {
+                                    if (libertado || isDestroyed || isFinishing || tomaId != idAtual) {
+                                        try {
+                                            motor?.stop()
+                                            motor?.shutdown()
+                                        } catch (_: Exception) {
+                                        }
+                                        if (ttsAlarme === motor) ttsAlarme = null
+                                        return@post
+                                    }
+                                    val instancia = motor
+                                    if (status == TextToSpeech.SUCCESS && instancia != null) {
+                                        val ptPt = Locale.forLanguageTag("pt-PT")
+                                        val resPtPt = instancia.isLanguageAvailable(ptPt)
+                                        val idioma = when {
+                                            resPtPt != TextToSpeech.LANG_MISSING_DATA &&
+                                                resPtPt != TextToSpeech.LANG_NOT_SUPPORTED -> ptPt
+                                            else -> {
+                                                val pt = Locale.forLanguageTag("pt")
+                                                val resPt = instancia.isLanguageAvailable(pt)
+                                                if (resPt != TextToSpeech.LANG_MISSING_DATA &&
+                                                    resPt != TextToSpeech.LANG_NOT_SUPPORTED
+                                                ) pt else null
+                                            }
+                                        }
+                                        if (idioma != null) {
+                                            instancia.language = idioma
+                                            instancia.setSpeechRate(0.95f)
+                                            instancia.speak(
+                                                "Está na hora de tomar $nomeMed",
+                                                TextToSpeech.QUEUE_FLUSH,
+                                                null,
+                                                idAtual ?: "alarme_toma"
+                                            )
+                                        } else {
+                                            try {
+                                                instancia.shutdown()
+                                            } catch (_: Exception) {
+                                            }
+                                            if (ttsAlarme === instancia) ttsAlarme = null
+                                        }
+                                    } else {
+                                        try {
+                                            instancia?.shutdown()
+                                        } catch (_: Exception) {
+                                        }
+                                        if (ttsAlarme === instancia) ttsAlarme = null
+                                    }
+                                }
+                            }
+                            if (libertado || isDestroyed || isFinishing) {
+                                try {
+                                    motor.stop()
+                                    motor.shutdown()
+                                } catch (_: Exception) {
+                                }
+                            } else {
+                                ttsAlarme = motor
+                            }
+                        } catch (_: Exception) {
+                            ttsAlarme = null
+                        }
+                    }
+                }
+
+                val fotoEmbalagem by produceState<Bitmap?>(null, uid, medicamentoId) {
+                    val utente = uid
+                    val medId = medicamentoId
+                    value = if (!utente.isNullOrBlank() && !medId.isNullOrBlank()) {
+                        withContext(Dispatchers.IO) {
+                            try {
+                                FotosLocais(applicationContext).ler(utente, medId)
+                            } catch (cancelamento: CancellationException) {
+                                throw cancelamento
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                    } else {
+                        null
+                    }
+                }
+
                 fun executar(registo: Boolean, acao: suspend (String, String) -> Unit) {
                     if (aProcessar) return
                     val id = tomaId ?: return
                     val utente = uid ?: return
+                    pararLibertarTts()
                     aProcessar = true
                     erro = null
                     scope.launch {
@@ -114,7 +230,8 @@ class AlarmeTomaActivity : ComponentActivity() {
                     onTomada = { executar(true) { utente, id -> TomaAcoes.registar(applicationContext, utente, id, true) } },
                     onNaoTomada = { executar(true) { utente, id -> TomaAcoes.registar(applicationContext, utente, id, false) } },
                     onAdiar = { minutos -> executar(false) { utente, id -> TomaAcoes.adiar(applicationContext, utente, id, minutos) } },
-                    onAdiarHora = { hora, minuto -> executar(false) { utente, id -> TomaAcoes.adiarParaHora(applicationContext, utente, id, hora, minuto) } }
+                    onAdiarHora = { hora, minuto -> executar(false) { utente, id -> TomaAcoes.adiarParaHora(applicationContext, utente, id, hora, minuto) } },
+                    fotoEmbalagem = fotoEmbalagem
                 )
             }
         }
@@ -127,9 +244,26 @@ class AlarmeTomaActivity : ComponentActivity() {
         if (uid == null || uid != FirebaseAuth.getInstance().currentUser?.uid) finishAndRemoveTask()
     }
 
+    override fun onDestroy() {
+        libertado = true
+        pararLibertarTts()
+        super.onDestroy()
+    }
+
+    private fun pararLibertarTts() {
+        mainHandler.removeCallbacksAndMessages(null)
+        try {
+            ttsAlarme?.stop()
+            ttsAlarme?.shutdown()
+        } catch (_: Exception) {
+        }
+        ttsAlarme = null
+    }
+
     private fun ler(intent: Intent) {
         uid = intent.getStringExtra(NotificacoesHelper.EXTRA_UTENTE_ID)
         tomaId = intent.getStringExtra(NotificacoesHelper.EXTRA_TOMA_ID)
+        medicamentoId = intent.getStringExtra(NotificacoesHelper.EXTRA_MEDICAMENTO_ID)
         nome = intent.getStringExtra(NotificacoesHelper.EXTRA_NOME).orEmpty()
         hora = intent.getLongExtra(NotificacoesHelper.EXTRA_HORA, System.currentTimeMillis())
         abrirAdiar = intent.getBooleanExtra(NotificacoesHelper.EXTRA_ABRIR_ADIAR, false)
@@ -153,7 +287,7 @@ class AlarmeTomaActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AlarmeTomaEcra(
+internal fun AlarmeTomaEcra(
     nome: String,
     hora: Long,
     abrirAdiar: Boolean,
@@ -162,7 +296,8 @@ private fun AlarmeTomaEcra(
     onTomada: () -> Unit,
     onNaoTomada: () -> Unit,
     onAdiar: (Int) -> Unit,
-    onAdiarHora: (Int, Int) -> Unit
+    onAdiarHora: (Int, Int) -> Unit,
+    fotoEmbalagem: Bitmap? = null
 ) {
     var aEscolherAdiar by remember(abrirAdiar) { mutableStateOf(abrirAdiar) }
     var aEscolherHora by remember { mutableStateOf(false) }
@@ -196,6 +331,22 @@ private fun AlarmeTomaEcra(
                 color = UpcaMuted,
                 textAlign = TextAlign.Center
             )
+            if (fotoEmbalagem != null) {
+                Spacer(Modifier.height(16.dp))
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = UpcaSurface,
+                    border = BorderStroke(1.dp, UpcaBorder),
+                    modifier = Modifier.size(140.dp)
+                ) {
+                    Image(
+                        bitmap = fotoEmbalagem.asImageBitmap(),
+                        contentDescription = "Fotografia da embalagem de $nome",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
             Text(
                 nome,

@@ -1,6 +1,12 @@
 package pt.upcacare.app.ui.medicamentos
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import pt.upcacare.app.repositories.EstadoRegistoToma
 import pt.upcacare.app.repositories.FalhaSincronizacaoToma
 import androidx.lifecycle.ViewModel
@@ -17,6 +23,7 @@ import pt.upcacare.app.repositories.MedicamentosRepository
 import pt.upcacare.app.repositories.RegistoMedicamentos
 import pt.upcacare.app.repositories.RegistoTomaPendente
 import pt.upcacare.app.repositories.SincronizacaoTomas
+import pt.upcacare.app.ui.fotos.FotosLocais
 import java.util.Date
 import javax.inject.Inject
 
@@ -28,6 +35,7 @@ class MedicamentosViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context
 ) : ViewModel() {
     private val utenteId = auth.currentUser?.uid
+    private val fotosLocais = FotosLocais(context)
     val temSessao = utenteId != null
     internal val sincronizacao = utenteId?.let { RegistoTomaPendente.observar(context, it) }
         ?: flowOf(SincronizacaoTomas())
@@ -59,10 +67,13 @@ class MedicamentosViewModel @Inject constructor(
         frequencia: String,
         horarios: List<String>,
         dataInicio: Date,
-        dataFim: Date?
-    ) {
+        dataFim: Date?,
+        diasSemana: List<Int> = emptyList(),
+        intervaloDias: Int = 1,
+        horariosPorDia: Map<Int, List<String>> = emptyMap()
+    ): String {
         require(nome.isNotBlank())
-        repositorio.adicionar(
+        return repositorio.adicionar(
             uid = sessaoAtual(),
             nome = nome.trim(),
             principioAtivo = principioAtivo.trim(),
@@ -70,8 +81,30 @@ class MedicamentosViewModel @Inject constructor(
             frequencia = frequencia.trim(),
             horarios = horarios.map { it.trim() }.filter { it.isNotBlank() },
             dataInicio = dataInicio,
-            dataFim = dataFim
+            dataFim = dataFim,
+            diasSemana = diasSemana,
+            intervaloDias = intervaloDias,
+            horariosPorDia = horariosPorDia
         )
+    }
+
+    suspend fun guardarFoto(medicamentoId: String, uri: Uri) = withContext(Dispatchers.IO) {
+        val uid = sessaoAtual()
+        fotosLocais.guardar(uid, medicamentoId, uri) {
+            ensureActive()
+            sessaoAtual()
+        }
+    }
+
+    suspend fun lerFoto(medicamentoId: String): Bitmap? = withContext(Dispatchers.IO) {
+        val uid = sessaoAtual()
+        try {
+            fotosLocais.ler(uid, medicamentoId)
+        } catch (cancelamento: CancellationException) {
+            throw cancelamento
+        } catch (_: Exception) {
+            null
+        }
     }
 
     suspend fun procurarDuplicado(nome: String, principioAtivo: String): Medicamento? =
@@ -83,7 +116,10 @@ class MedicamentosViewModel @Inject constructor(
         principioAtivo: String,
         dosagem: String,
         frequencia: String,
-        horarios: List<String>
+        horarios: List<String>,
+        diasSemana: List<Int> = medicamento.diasSemana,
+        intervaloDias: Int = medicamento.intervaloDias,
+        horariosPorDia: Map<Int, List<String>> = medicamento.horariosPorDia
     ) {
         require(nome.isNotBlank())
         repositorio.editar(
@@ -93,7 +129,10 @@ class MedicamentosViewModel @Inject constructor(
             principioAtivo = principioAtivo.trim(),
             dosagem = dosagem.trim(),
             frequencia = frequencia.trim(),
-            horarios = horarios.map { it.trim() }.filter { it.isNotBlank() }
+            horarios = horarios.map { it.trim() }.filter { it.isNotBlank() },
+            diasSemana = diasSemana,
+            intervaloDias = intervaloDias,
+            horariosPorDia = horariosPorDia
         )
     }
 

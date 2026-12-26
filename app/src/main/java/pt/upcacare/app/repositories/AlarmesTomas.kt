@@ -93,12 +93,28 @@ object AlarmesTomas {
         }
     }
 
+    private data class TomaAlarme(
+        val id: String,
+        val nome: String,
+        val medicamentoId: String?,
+        val prevista: Long,
+        val quando: Long
+    )
+
     private fun intentDoAlarme(context: Context, tomaId: String): Intent =
         Intent(context, AlarmeTomaReceiver::class.java)
             .setAction(ACAO)
             .setData(Uri.parse("upcacare://toma/$tomaId"))
 
-    private fun agendarUma(context: Context, uid: String, tomaId: String, nome: String, hora: Long, quando: Long) {
+    private fun agendarUma(
+        context: Context,
+        uid: String,
+        tomaId: String,
+        nome: String,
+        medicamentoId: String?,
+        hora: Long,
+        quando: Long
+    ) {
         val gestor = context.getSystemService(AlarmManager::class.java)
         val operacao = PendingIntent.getBroadcast(
             context, 0,
@@ -106,7 +122,12 @@ object AlarmesTomas {
                 .putExtra(NotificacoesHelper.EXTRA_UTENTE_ID, uid)
                 .putExtra(NotificacoesHelper.EXTRA_TOMA_ID, tomaId)
                 .putExtra(NotificacoesHelper.EXTRA_NOME, nome)
-                .putExtra(NotificacoesHelper.EXTRA_HORA, hora),
+                .putExtra(NotificacoesHelper.EXTRA_HORA, hora)
+                .apply {
+                    if (!medicamentoId.isNullOrBlank()) {
+                        putExtra(NotificacoesHelper.EXTRA_MEDICAMENTO_ID, medicamentoId)
+                    }
+                },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val abrirApp = PendingIntent.getActivity(
@@ -169,14 +190,20 @@ object AlarmesTomas {
             // Uma toma adiada toca quando o adiamento termina
             val quando = toma.getTimestamp("adiadaAte")?.toDate()?.time ?: prevista
             if (quando <= agora || quando > agora + JANELA_MS) return@mapNotNull null
-            Triple(toma.id, toma.getString("medicamentoNome") ?: "medicamento", prevista to quando)
-        }.sortedBy { it.third.second }.take(MAXIMO)
+            TomaAlarme(
+                id = toma.id,
+                nome = toma.getString("medicamentoNome") ?: "medicamento",
+                medicamentoId = toma.getString("medicamentoId"),
+                prevista = prevista,
+                quando = quando
+            )
+        }.sortedBy { it.quando }.take(MAXIMO)
 
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val anteriores = prefs.getStringSet(CHAVE, emptySet()).orEmpty()
-        val ids = novos.map { it.first }.toSet()
+        val ids = novos.map { it.id }.toSet()
         (anteriores - ids).forEach { cancelarUma(context, it) }
-        novos.forEach { (id, nome, tempos) -> agendarUma(context, uid, id, nome, tempos.first, tempos.second) }
+        novos.forEach { agendarUma(context, uid, it.id, it.nome, it.medicamentoId, it.prevista, it.quando) }
         prefs.edit().putStringSet(CHAVE, ids).apply()
     }
 }
