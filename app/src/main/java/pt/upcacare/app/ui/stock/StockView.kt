@@ -28,7 +28,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -47,6 +46,7 @@ import pt.upcacare.app.ui.theme.UpcaErrorSoft
 import pt.upcacare.app.ui.theme.UpcaMuted
 import pt.upcacare.app.ui.theme.UpcaSuccess
 import pt.upcacare.app.ui.theme.UpcaSuccessSoft
+import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTabsBackground
 import pt.upcacare.app.ui.theme.UpcaTitle
 
@@ -152,10 +152,12 @@ private fun EditarStock(
     val fieldColors = upcaTextFieldColors()
 
     AlertDialog(
-        containerColor = Color.White,
+        containerColor = UpcaSurface,
+        titleContentColor = UpcaTitle,
+        textContentColor = UpcaTitle,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = { if (!aGuardar) onFechar() },
-        title = { Text(medicamento.nome, style = MaterialTheme.typography.titleLarge) },
+        title = { Text(medicamento.nome, style = MaterialTheme.typography.titleLarge, color = UpcaTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(

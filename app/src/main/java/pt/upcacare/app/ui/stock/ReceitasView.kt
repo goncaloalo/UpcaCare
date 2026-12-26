@@ -56,6 +56,7 @@ import pt.upcacare.app.ui.theme.UpcaErrorSoft
 import pt.upcacare.app.ui.theme.UpcaMuted
 import pt.upcacare.app.ui.theme.UpcaSuccess
 import pt.upcacare.app.ui.theme.UpcaSuccessSoft
+import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTabsBackground
 import pt.upcacare.app.ui.theme.UpcaTitle
 import pt.upcacare.app.ui.theme.UpcaWarning
@@ -213,10 +214,12 @@ private fun EditarValidade(
     val validade = lerDataReceita(data.trim())
 
     AlertDialog(
-        containerColor = Color.White,
+        containerColor = UpcaSurface,
+        titleContentColor = UpcaTitle,
+        textContentColor = UpcaTitle,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = { if (!aGuardar) onFechar() },
-        title = { Text(receita.nome, style = MaterialTheme.typography.titleLarge) },
+        title = { Text(receita.nome, style = MaterialTheme.typography.titleLarge, color = UpcaTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(

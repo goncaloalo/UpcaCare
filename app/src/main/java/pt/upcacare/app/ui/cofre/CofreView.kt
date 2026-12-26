@@ -32,7 +32,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,6 +48,7 @@ import pt.upcacare.app.ui.theme.UpcaBlue
 import pt.upcacare.app.ui.theme.UpcaBlueSoft
 import pt.upcacare.app.ui.theme.UpcaError
 import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTeal
 import pt.upcacare.app.ui.theme.UpcaTealSoft
 import pt.upcacare.app.ui.theme.UpcaTitle
@@ -234,11 +234,13 @@ private fun CofreConta(uid: String, auth: FirebaseAuth) {
 
     paraApagar?.let { documento ->
         AlertDialog(
-            containerColor = Color.White,
+            containerColor = UpcaSurface,
+            titleContentColor = UpcaTitle,
+            textContentColor = UpcaTitle,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { paraApagar = null },
-            title = { Text("Apagar documento?") },
-            text = { Text(documento.nome) },
+            title = { Text("Apagar documento?", color = UpcaTitle) },
+            text = { Text(documento.nome, color = UpcaTitle) },
             confirmButton = {
                 UpcaPrimaryButton(
                     containerColor = UpcaError,
