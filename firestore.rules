@@ -16,7 +16,10 @@ service cloud.firestore {
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.estado in ['ativo', 'inativo'];
       allow update: if isOwner(uid)
-        && (request.resource.data.email == resource.data.email
+        && ((request.resource.data.estado == 'inativo'
+             && request.resource.data.keys().hasOnly(['estado', 'email'])
+             && request.resource.data.email == null)
+            || request.resource.data.email == resource.data.email
             || request.resource.data.email == request.auth.token.email)
         && request.resource.data.estado in ['ativo', 'inativo'];
       allow delete: if false;

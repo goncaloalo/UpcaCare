@@ -24,6 +24,7 @@ object SessaoHelper {
         auth.signOut()
         HistoricoAssistenteStore.limpar()
         AlarmesTomas.cancelarTodos(app)
+        app.getSystemService(android.app.NotificationManager::class.java).cancelAll()
         WidgetTomas.limpar(app)
         runCatching { File(app.cacheDir, "relatorios").deleteRecursively() }
         runCatching { File(app.cacheDir, "camara").deleteRecursively() }
@@ -31,6 +32,9 @@ object SessaoHelper {
 
     fun limparDadosLocaisConta(context: Context, uid: String) {
         val app = context.applicationContext
+        app.getSharedPreferences("objetivo_passos", Context.MODE_PRIVATE).edit().remove(uid).apply()
+        val widget = app.getSharedPreferences("widget_passos", Context.MODE_PRIVATE)
+        if (widget.getString("uid", null) == uid) widget.edit().clear().apply()
         val hash = MessageDigest.getInstance("SHA-256")
             .digest(uid.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
@@ -61,6 +65,7 @@ object SessaoHelper {
         runCatching { WorkManager.getInstance(app).cancelAllWorkByTag("registos-toma-utente:$uid") }
         HistoricoAssistenteStore.limpar()
         AlarmesTomas.cancelarTodos(app)
+        app.getSystemService(android.app.NotificationManager::class.java).cancelAll()
         WidgetTomas.limpar(app)
     }
 }
