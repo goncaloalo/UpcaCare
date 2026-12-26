@@ -44,14 +44,15 @@ enum class EstadoDigitalizacao {
     ERRO
 }
 
-data class MedicamentoExtraidoEditavel(
+internal data class MedicamentoExtraidoEditavel(
     val idLocal: String,
     val selecionado: Boolean,
     val nome: String,
     val principioAtivo: String,
     val dosagem: String,
     val frequencia: String,
-    val horariosTexto: String,
+    val agenda: pt.upcacare.app.ui.medicamentos.EstadoAgendaMedicamento,
+    val agendaConfirmada: Boolean = false,
     val duracaoDiasTexto: String,
     val duplicadoDe: String? = null,
     val guardado: Boolean = false
@@ -69,7 +70,7 @@ data class ExameExtraidoEditavel(
     val guardado: Boolean = false
 )
 
-data class EstadoDigitalizacaoUi(
+internal data class EstadoDigitalizacaoUi(
     val estado: EstadoDigitalizacao = EstadoDigitalizacao.IDLE,
     val origemUri: Uri? = null,
     val tipoDocumento: String = "",
@@ -83,7 +84,7 @@ data class EstadoDigitalizacaoUi(
 )
 
 @HiltViewModel
-class DigitalizarDocumentoViewModel @Inject constructor(
+internal class DigitalizarDocumentoViewModel @Inject constructor(
     private val medicamentosRepository: MedicamentosRepository,
     private val receitasRepository: ReceitasRepository,
     private val exameRepository: ExameRepository,
@@ -210,7 +211,7 @@ class DigitalizarDocumentoViewModel @Inject constructor(
                         principioAtivo = principioAtivo,
                         dosagem = dosagem,
                         frequencia = frequencia,
-                        horariosTexto = horariosLista.joinToString(", "),
+                        agenda = pt.upcacare.app.ui.medicamentos.EstadoAgendaMedicamento(horariosComuns = horariosLista),
                         duracaoDiasTexto = duracaoDias,
                         duplicadoDe = duplicado?.nome,
                         guardado = false
@@ -294,7 +295,11 @@ class DigitalizarDocumentoViewModel @Inject constructor(
             atual.copy(
                 erro = null,
                 medicamentos = atual.medicamentos.map { item ->
-                    if (item.idLocal == idLocal && !item.guardado) transform(item) else item
+                    if (item.idLocal != idLocal || item.guardado) item else {
+                        val novo = transform(item)
+                        if (novo.copy(agendaConfirmada = item.agendaConfirmada) == item) novo
+                        else novo.copy(agendaConfirmada = false)
+                    }
                 }
             )
         }
@@ -358,10 +363,8 @@ class DigitalizarDocumentoViewModel @Inject constructor(
                 _uiState.update { it.copy(erro = "Preencha o nome de todos os medicamentos selecionados.") }
                 return
             }
-            if (temHorariosInvalidosTexto(med.horariosTexto)) {
-                _uiState.update {
-                    it.copy(erro = "Horários inválidos em \"${med.nome.trim()}\". Use o formato HH:mm separados por vírgula.")
-                }
+            if (!med.agenda.ehValida || !med.agendaConfirmada) {
+                _uiState.update { it.copy(erro = "Reveja e confirme a agenda de ${med.nome}.") }
                 return
             }
             if (!validarDuracaoDiasTexto(med.duracaoDiasTexto)) {
@@ -395,8 +398,15 @@ class DigitalizarDocumentoViewModel @Inject constructor(
             try {
                 val inicioDia = inicioDoDiaLocal(System.currentTimeMillis())
 
+                val vistos = mutableListOf<pt.upcacare.app.repositories.Medicamento>()
                 for (med in medsSelecionados) {
-                    val horarios = analisarHorariosTexto(med.horariosTexto)
+                    val duplicado = pt.upcacare.app.repositories.encontrarDuplicado(vistos, med.nome, med.principioAtivo)
+                        ?: medicamentosRepository.procurarDuplicado(uid, med.nome, med.principioAtivo)
+                    check(duplicado == null) { "${med.nome} coincide com ${duplicado?.nome}. Desmarque a linha duplicada ou corrija os dados." }
+                    vistos += pt.upcacare.app.repositories.Medicamento(med.idLocal, med.nome, med.dosagem, true, med.principioAtivo)
+                }
+                for (med in medsSelecionados) {
+                    val agenda = med.agenda.paraGuardar()
                     val duracaoDias = analisarDuracaoDias(med.duracaoDiasTexto)
                     val dataFim = duracaoDias?.let { Date(calcularDataFimInclusivaMillis(inicioDia, it)) }
 
@@ -405,8 +415,11 @@ class DigitalizarDocumentoViewModel @Inject constructor(
                         nome = med.nome.trim(),
                         principioAtivo = med.principioAtivo.trim(),
                         dosagem = med.dosagem.trim(),
-                        frequencia = med.frequencia.trim(),
-                        horarios = horarios,
+                        frequencia = agenda.frequencia,
+                        horarios = agenda.horarios,
+                        intervaloDias = agenda.intervaloDias,
+                        diasSemana = agenda.diasSemana,
+                        horariosPorDia = agenda.horariosPorDia,
                         dataInicio = Date(inicioDia),
                         dataFim = dataFim
                     )

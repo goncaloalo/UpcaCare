@@ -114,11 +114,7 @@ internal fun combinarDataDdMmYyyyEHoraLocalMillis(
     fuso: TimeZone = TimeZone.getDefault()
 ): Long? {
     val diaUtc = validarDataDdMmYyyy(dataTexto) ?: return null
-    val (hora, minuto) = if (horaTexto.isBlank()) {
-        9 to 0
-    } else {
-        validarHoraHhMm(horaTexto) ?: return null
-    }
+    val (hora, minuto) = validarHoraHhMm(horaTexto) ?: return null
     val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
         timeInMillis = diaUtc * DURACAO_DIA_MS
     }

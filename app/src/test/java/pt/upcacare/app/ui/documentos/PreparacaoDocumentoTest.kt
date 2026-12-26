@@ -83,13 +83,7 @@ class PreparacaoDocumentoTest {
         assertNull(validarDataDdMmYyyy("1/04/2026"))
 
         val fuso = TimeZone.getTimeZone("Europe/Lisbon")
-        val millisPadrao = checkNotNull(combinarDataDdMmYyyyEHoraLocalMillis("15/05/2026", "", fuso))
-        val calPadrao = Calendar.getInstance(fuso).apply { timeInMillis = millisPadrao }
-        assertEquals(2026, calPadrao.get(Calendar.YEAR))
-        assertEquals(Calendar.MAY, calPadrao.get(Calendar.MONTH))
-        assertEquals(15, calPadrao.get(Calendar.DAY_OF_MONTH))
-        assertEquals(9, calPadrao.get(Calendar.HOUR_OF_DAY))
-        assertEquals(0, calPadrao.get(Calendar.MINUTE))
+        assertNull(combinarDataDdMmYyyyEHoraLocalMillis("15/05/2026", "", fuso))
 
         val millisExplicita = checkNotNull(combinarDataDdMmYyyyEHoraLocalMillis("15/05/2026", "16:45", fuso))
         val calExplicita = Calendar.getInstance(fuso).apply { timeInMillis = millisExplicita }

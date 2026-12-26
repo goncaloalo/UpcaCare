@@ -634,7 +634,6 @@ private fun MedicamentoExtraidoCard(
 ) {
     val fieldColors = upcaTextFieldColors()
     val editavel = !aGuardar && !med.guardado
-    val horariosInvalidos = med.selecionado && temHorariosInvalidosTexto(med.horariosTexto)
     val duracaoInvalida = med.selecionado && !validarDuracaoDiasTexto(med.duracaoDiasTexto)
 
     UpcaCard(
@@ -733,31 +732,21 @@ private fun MedicamentoExtraidoCard(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                OutlinedTextField(
-                    value = med.frequencia,
-                    onValueChange = { novo -> onUpdate { it.copy(frequencia = novo.take(120)) } },
-                    enabled = editavel,
-                    label = { Text("Frequência") },
-                    singleLine = true,
-                    shape = UpcaControlShape,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = med.horariosTexto,
-                    onValueChange = { novo -> onUpdate { it.copy(horariosTexto = novo.take(120)) } },
-                    enabled = editavel,
-                    label = { Text("Horários (HH:mm, separados por vírgula)") },
-                    placeholder = { Text("Ex.: 08:00, 20:00") },
-                    isError = horariosInvalidos,
-                    supportingText = if (horariosInvalidos) {
-                        { Text("Use horas válidas no formato HH:mm separadas por vírgula.") }
-                    } else null,
-                    singleLine = true,
-                    shape = UpcaControlShape,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Text("Frequência no documento: ${med.frequencia.ifBlank { "não indicada" }}")
+                if (editavel) {
+                    val inicio = inicioDoDiaEmFuso(System.currentTimeMillis())
+                    pt.upcacare.app.ui.medicamentos.SeletorAgendaMedicamento(
+                        estado = med.agenda,
+                        onEstadoChange = { nova -> onUpdate { it.copy(agenda = nova, agendaConfirmada = false) } },
+                        dataInicioMillis = inicio,
+                        dataFimMillis = analisarDuracaoDias(med.duracaoDiasTexto)?.let { calcularDataFimInclusivaMillis(inicio, it) }
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = med.agendaConfirmada, enabled = med.agenda.ehValida,
+                            onCheckedChange = { valor -> onUpdate { it.copy(agendaConfirmada = valor) } })
+                        Text("Confirmei a frequência e os horários com a receita.")
+                    }
+                }
             }
         }
     }
@@ -772,7 +761,7 @@ private fun ExameExtraidoCard(
     val fieldColors = upcaTextFieldColors()
     val editavel = !aGuardar && !exame.guardado
     val dataInvalida = exame.selecionado && validarDataDdMmYyyy(exame.dataTexto) == null
-    val horaInvalida = exame.selecionado && exame.horaTexto.isNotBlank() && validarHoraHhMm(exame.horaTexto) == null
+    val horaInvalida = exame.selecionado && validarHoraHhMm(exame.horaTexto) == null
 
     UpcaCard(
         modifier = Modifier.fillMaxWidth(),
