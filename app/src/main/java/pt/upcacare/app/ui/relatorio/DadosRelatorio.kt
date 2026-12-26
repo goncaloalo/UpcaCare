@@ -112,11 +112,12 @@ internal data class ResumoAdesaoRelatorio(
         get() = if (total == 0) null else ((tomadas * 100.0) / total).roundToInt()
 }
 
-internal fun calcularResumoAdesaoRelatorio(tomas: List<LinhaRelatorio.Toma>): ResumoAdesaoRelatorio {
+internal fun calcularResumoAdesaoRelatorio(tomas: List<LinhaRelatorio.Toma>, agora: Long = System.currentTimeMillis()): ResumoAdesaoRelatorio {
     var tomadas = 0
     var naoTomadas = 0
     var semRegisto = 0
     for (toma in tomas) {
+        if (toma.prevista == null || toma.prevista > agora) continue
         when (toma.estado) {
             "cancelada" -> Unit
             "realizada" -> tomadas++

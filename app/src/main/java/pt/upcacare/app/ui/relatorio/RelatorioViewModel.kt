@@ -369,6 +369,7 @@ class RelatorioViewModel @Inject constructor(
             dataInicio = (dados["dataInicio"] as? Timestamp)?.toDate()?.time,
             dataFim = (dados["dataFim"] as? Timestamp)?.toDate()?.time,
             diasSemana = diasSemana,
+            horariosPorDia = pt.upcacare.app.repositories.lerHorariosPorDia(dados["horariosPorDia"]),
             intervaloDias = intervaloDias
         )
     }

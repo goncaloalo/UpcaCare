@@ -176,4 +176,14 @@ class DadosRelatorioTest {
         assertEquals("A cada 2 dias", formatarRegraDiasRelatorio(emptyList(), 2))
         assertEquals("Ter, Qui · A cada 3 dias", formatarRegraDiasRelatorio(listOf(2, 4), 3))
     }
+
+    @Test
+    fun adesaoIgnoraTomasFuturas() {
+        val resumo = calcularResumoAdesaoRelatorio(listOf(
+            LinhaRelatorio.Toma("A", 8L, 8L, "realizada", 8L),
+            LinhaRelatorio.Toma("A", 20L, null, "pendente", 20L)
+        ), agora = 12L)
+        assertEquals(100, resumo.percentagem)
+    }
+
 }

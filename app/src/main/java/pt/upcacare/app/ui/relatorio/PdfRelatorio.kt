@@ -369,7 +369,8 @@ internal fun gerarPdf(
                 ).joinToString(" · ").ifBlank { "—" }
                 val horarios = med.horarios.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "—"
                 val regraDias = formatarRegraDiasRelatorio(med.diasSemana, med.intervaloDias)
-                val esquema = if (regraDias != null) "$horarios\n$regraDias" else horarios
+                val esquema = if (med.horariosPorDia.isNotEmpty()) pt.upcacare.app.ui.medicamentos.formatarResumoAgendaMedicamento(med).orEmpty()
+                else if (regraDias != null) "$horarios\n$regraDias" else horarios
 
                 desenharLinhaTabela(
                     listOf(
