@@ -36,6 +36,16 @@ class AlarmeTomaReceiver : BroadcastReceiver() {
                     NotificacoesHelper.definirSobreposicaoAtiva(context, uid, false)
                     return@launch
                 }
+                val ref = FirebaseFirestore.getInstance().collection("users").document(uid)
+                    .collection("tomas").document(tomaId)
+                val atual = withTimeoutOrNull(2_000) { runCatching { ref.get(Source.SERVER).await() }.getOrNull() }
+                    ?: runCatching { ref.get(Source.CACHE).await() }.getOrNull()
+                if (atual != null && (!atual.exists() || atual.getString("estado") != "pendente" ||
+                    atual.getTimestamp("dataHoraPrevista")?.toDate()?.time != hora ||
+                    (atual.getTimestamp("adiadaAte")?.toDate()?.time ?: 0L) > System.currentTimeMillis())) return@launch
+                if (FirebaseAuth.getInstance().currentUser?.uid != uid ||
+                    !NotificacoesHelper.notificacoesAtivas(context, uid) ||
+                    RegistoTomaPendente.aguardaSincronizacao(context, uid, tomaId)) return@launch
                 NotificacoesHelper.mostrarToma(context, uid, tomaId, nome, hora, "Hora da toma", mensagem, medicamentoId)
                 if (NotificacoesHelper.sobreposicaoAtiva(context, uid) && Settings.canDrawOverlays(context)) {
                     runCatching {

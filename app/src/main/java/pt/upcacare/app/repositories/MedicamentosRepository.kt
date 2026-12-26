@@ -319,46 +319,95 @@ class MedicamentosRepository @Inject constructor(private val db: FirebaseFiresto
         val medRef = user.collection("medicamentos").document(medicamentoId)
         val agora = System.currentTimeMillis()
 
-        // 1. Apagar as tomas futuras ainda pendentes (as passadas e as já registadas ficam no histórico).
-        do {
-            val futuras = user.collection("tomas")
-                .whereEqualTo("medicamentoId", medicamentoId)
-                .whereEqualTo("estado", "pendente")
-                .get(Source.SERVER).await().documents.filter {
-                    (it.getTimestamp("dataHoraPrevista")?.toDate()?.time ?: 0L) > agora
+        // 1. Ler estado atual e calcular as novas tomas futuras.
+        val antes = medRef.get(Source.SERVER).await()
+        check(antes.exists() && antes.getString("estado") == "ativo")
+        val existentes = user.collection("tomas").whereEqualTo("medicamentoId", medicamentoId)
+            .get(Source.SERVER).await().documents
+        val futuras = existentes.filter {
+            it.getString("estado") == "pendente" &&
+                (it.getTimestamp("dataHoraPrevista")?.toDate()?.time ?: 0L) > agora
+        }
+        val manter = existentes.filter { it.getString("estado") != "pendente" }
+            .mapNotNull { it.getTimestamp("dataHoraPrevista")?.toDate()?.time }.toSet()
+        val inicio = checkNotNull(antes.getTimestamp("dataInicio")).toDate()
+        val fuso = antes.getString("fusoHorario")?.let(TimeZone::getTimeZone) ?: TimeZone.getDefault()
+        val datas = gerarDatasDasTomas(
+            horariosEfetivos, inicio, antes.getTimestamp("dataFim")?.toDate(),
+            agora, agora + 1, fuso, diasLimpos, intervaloLimpo, mapaLimpo
+        )
+        val datasNovas = datas.filterNot { it.time in manter }
+        val camposBase = mapOf(
+            "nome" to nome,
+            "principioAtivo" to principioAtivo,
+            "dosagem" to dosagem,
+            "frequencia" to frequencia,
+            "horarios" to horariosEfetivos,
+            "diasSemana" to diasLimpos,
+            "intervaloDias" to intervaloLimpo,
+            "horariosPorDia" to mapaLimpo.mapKeys { it.key.toString() },
+            "revisaoTomas" to FieldValue.increment(1L)
+        )
+
+        // O Firestore limita cada transação a 500 escritas.
+        // Para agendas até 450 operações totais, substitui tudo atomicamente numa única transação;
+        // para tratamentos longos, limpa o cursor primeiro (recuperável) e apaga/gera em lotes seguros.
+        if (futuras.size + datasNovas.size + 1 <= 450) {
+            db.runTransaction { transacao ->
+                val atual = transacao.get(medRef)
+                check(
+                    atual.getString("estado") == "ativo" &&
+                        atual.getLong("revisaoTomas") == antes.getLong("revisaoTomas") &&
+                        atual.getTimestamp("tomasGeradasAte") == antes.getTimestamp("tomasGeradasAte")
+                )
+                futuras.forEach { doc ->
+                    check(transacao.get(doc.reference).getString("estado") == "pendente")
                 }
-            val lote = futuras.take(TOMAS_POR_LOTE)
-            if (lote.isNotEmpty()) {
+                futuras.forEach { transacao.delete(it.reference) }
+                datasNovas.forEach {
+                    transacao.set(user.collection("tomas").document(), tomaPendente(medicamentoId, nome, it))
+                }
+                transacao.update(
+                    medRef,
+                    camposBase + ("tomasGeradasAte" to datas.lastOrNull()?.let(::Timestamp))
+                )
+                Unit
+            }.await()
+
+            if (datas.size == TOMAS_POR_LOTE) {
+                try {
+                    atualizarAgenda(uid)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("Agenda", "O trabalhador periódico completará os lotes restantes", e)
+                }
+            }
+        } else {
+            // 1) Atualiza o medicamento e limpa tomasGeradasAte ANTES de apagar, garantindo recuperação.
+            db.runTransaction { transacao ->
+                val atual = transacao.get(medRef)
+                check(atual.exists() && atual.getString("estado") == "ativo")
+                transacao.update(medRef, camposBase + ("tomasGeradasAte" to null))
+                Unit
+            }.await()
+
+            // 2) Apaga as tomas futuras pendentes em lotes seguros (< 500 escritas).
+            futuras.chunked(TOMAS_POR_LOTE).forEach { lote ->
                 val batch = db.batch()
                 lote.forEach { batch.delete(it.reference) }
                 batch.commit().await()
             }
-        } while (futuras.size > TOMAS_POR_LOTE)
 
-        // 2. Atualizar o medicamento e reiniciar o cursor da agenda.
-        db.runTransaction { transacao ->
-            val atual = transacao.get(medRef)
-            check(atual.exists() && atual.getString("estado") == "ativo")
-            transacao.update(
-                medRef,
-                mapOf(
-                    "nome" to nome,
-                    "principioAtivo" to principioAtivo,
-                    "dosagem" to dosagem,
-                    "frequencia" to frequencia,
-                    "horarios" to horariosEfetivos,
-                    "diasSemana" to diasLimpos,
-                    "intervaloDias" to intervaloLimpo,
-                    "horariosPorDia" to mapaLimpo.mapKeys { it.key.toString() },
-                    "tomasGeradasAte" to null,
-                    "revisaoTomas" to FieldValue.increment(1L)
-                )
-            )
-            Unit
-        }.await()
-
-        // 3. Gerar de novo as tomas futuras (não repete as que já existem).
-        atualizarAgenda(uid)
+            // 3) Regenera todas as tomas futuras a partir do cursor limpo.
+            try {
+                atualizarAgenda(uid)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("Agenda", "O trabalhador periódico completará os lotes restantes", e)
+            }
+        }
     }
 
     suspend fun excluir(uid: String, medicamentoId: String) {
