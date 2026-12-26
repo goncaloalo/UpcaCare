@@ -128,12 +128,16 @@ fun HomeView(
                 Text(
                     if (estado.nome != null) "Olá, ${estado.nome}!" else "Olá!",
                     style = MaterialTheme.typography.headlineSmall,
-                    color = UpcaTitle
+                    color = UpcaTitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     formatoData.format(Date()).replaceFirstChar { it.uppercase() },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = UpcaMuted
+                    color = UpcaMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
