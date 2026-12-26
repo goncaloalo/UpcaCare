@@ -110,10 +110,47 @@ fun AssistenteView(
 ) {
     val viewModel: AssistenteViewModel = hiltViewModel()
     val mensagens by viewModel.mensagens.collectAsState()
+    val confirmacao by viewModel.confirmacao.collectAsState()
+    var textoParaSelecionar by remember { mutableStateOf<String?>(null) }
+    confirmacao?.let { resumo ->
+        AlertDialog(
+            containerColor = UpcaSurface,
+            titleContentColor = UpcaTitle,
+            textContentColor = UpcaTitle,
+            shape = RoundedCornerShape(20.dp),
+            onDismissRequest = { viewModel.confirmar(false) },
+            title = {
+                Text(
+                    "Confirmar alteração",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = UpcaTitle
+                )
+            },
+            text = {
+                Text(
+                    resumo,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = UpcaTitle,
+                    modifier = Modifier
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState())
+                )
+            },
+            confirmButton = {
+                UpcaPrimaryButton(onClick = { viewModel.confirmar(true) }) {
+                    Text("Confirmar", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.confirmar(false) }) {
+                    Text("Cancelar", color = UpcaMuted)
+                }
+            }
+        )
+    }
     val aResponder by viewModel.aResponder.collectAsState()
     val listState = rememberLazyListState()
     var pergunta by rememberSaveable { mutableStateOf("") }
-    var textoParaSelecionar by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val vozHelper = rememberVozHelper()
     val microfoneDisponivel = remember(context) {
@@ -141,11 +178,6 @@ fun AssistenteView(
         }
     }
 
-    LaunchedEffect(viewModel) {
-        viewModel.eventosNavegacao.collect { ecra ->
-            onAtalho(ecra)
-        }
-    }
 
     LaunchedEffect(mensagens.size, aResponder) {
         val total = mensagens.size + if (aResponder) 1 else 0
@@ -346,6 +378,8 @@ private fun DialogoSelecionarTextoMensagem(
     )
     AlertDialog(
         containerColor = UpcaSurface,
+        titleContentColor = UpcaTitle,
+        textContentColor = UpcaTitle,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = onFechar,
         title = {
@@ -530,13 +564,7 @@ internal fun BolhaMensagem(
                     copiado = true
                 }
             )
-            AcaoBolhaBotao(
-                icone = SelectTextIcon,
-                rotulo = "Selecionar",
-                descricao = "Selecionar texto da mensagem",
-                cor = UpcaMuted,
-                onClick = { onSelecionarTexto(mensagem.texto) }
-            )
+
             if (!mensagem.doUtilizador) {
                 AcaoBolhaBotao(
                     icone = Icons.Default.Share,
@@ -619,20 +647,6 @@ private val CopyIcon: ImageVector = ImageVector.Builder(
     )
 }.build()
 
-private val SelectTextIcon: ImageVector = ImageVector.Builder(
-    defaultWidth = 24.dp,
-    defaultHeight = 24.dp,
-    viewportWidth = 24f,
-    viewportHeight = 24f
-).apply {
-    addPath(
-        pathData = addPathNodes("M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 9h8M8 13h6"),
-        stroke = SolidColor(Color.Black),
-        strokeLineWidth = 2f,
-        strokeLineCap = StrokeCap.Round,
-        strokeLineJoin = StrokeJoin.Round
-    )
-}.build()
 
 @Composable
 private fun BolhaAProcessar() {

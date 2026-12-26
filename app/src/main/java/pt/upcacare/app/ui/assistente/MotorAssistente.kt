@@ -346,18 +346,18 @@ internal fun responderPergunta(
 
     // Previsão de duração do stock
     if (contemAlgum(texto, "quando acaba", "quantos dias", "dura o stock", "duracao do stock")) {
-        val horariosPorId = dados.medicamentos.associate { it.id to it.horarios.size }
+        val horariosPorId = dados.medicamentos.associate { it.id to consumoDiario(it) }
         val previsoes = dados.stock.mapNotNull { item ->
             val disponivel = item.disponivel ?: return@mapNotNull null
-            val porDia = horariosPorId[item.id] ?: 0
+            val porDia = horariosPorId[item.id] ?: 0.0
             if (porDia <= 0) return@mapNotNull null
-            val dias = disponivel / porDia
+            val dias = (disponivel / porDia).toLong()
             val rotuloDias = when (dias) {
                 0L -> "menos de 1 dia"
                 1L -> "~1 dia"
                 else -> "~$dias dias"
             }
-            "• ${item.nome}: $disponivel doses ($rotuloDias, $porDia/dia)"
+            "• ${item.nome}: $disponivel doses ($rotuloDias, média de ${String.format(Locale.ROOT, "%.2f", porDia)}/dia)"
         }
         if (previsoes.isEmpty()) {
             return RespostaAssistente(
@@ -465,7 +465,7 @@ internal fun responderPergunta(
         val linhas = ativos.joinToString("\n") { med ->
             val detalhe = listOfNotNull(
                 med.dosagem.takeIf { it.isNotBlank() },
-                med.horarios.takeIf { it.isNotEmpty() }?.joinToString(", ")
+                horarioAssistente(med)
             ).joinToString(" · ")
             if (detalhe.isBlank()) "• ${med.nome}" else "• ${med.nome} ($detalhe)"
         }
@@ -484,6 +484,44 @@ internal fun responderPergunta(
             "• Stock baixo, receitas, alertas ou adesão",
         reconhecida = false
     )
+}
+
+internal fun perguntaPassosHoje(pergunta: String): Boolean {
+    val termos = normalizarBuscaAssistente(pergunta).split(" ")
+    val termosExcluidos = setOf(
+        "ontem", "semana", "mes", "amanha", "dias",
+        "alterar", "mudar", "definir", "atualizar", "define", "muda", "altera",
+        "recomendado", "recomendados", "beneficios", "idosos", "idoso", "saudavel", "devo"
+    )
+    return "passos" in termos && termos.none {
+        it in termosExcluidos || it.any(Char::isDigit)
+    } && !ehPerguntaClinicaRestrita(pergunta)
+}
+
+internal fun resumoPassosHoje(passos: Long, objetivo: Int): String {
+    val total = pt.upcacare.app.ui.saude.formatarNumeroPassos(passos)
+    val meta = pt.upcacare.app.ui.saude.formatarNumeroPassos(objetivo.toLong())
+    val falta = objetivo - passos
+    val progresso = when {
+        falta <= 0 -> "Já atingiu a meta!"
+        falta == 1L -> "Falta 1 passo."
+        else -> "Faltam ${pt.upcacare.app.ui.saude.formatarNumeroPassos(falta)} passos."
+    }
+    return "Hoje deu $total ${if (passos == 1L) "passo" else "passos"}. Meta diária: $meta. $progresso"
+}
+
+internal fun consumoDiario(med: Medicamento): Double = when {
+    med.horariosPorDia.isNotEmpty() -> med.horariosPorDia.values.sumOf { it.size } / 7.0
+    med.diasSemana.isNotEmpty() -> med.horarios.size * med.diasSemana.size / 7.0
+    else -> med.horarios.size.toDouble() / med.intervaloDias.coerceAtLeast(1)
+}
+
+private fun horarioAssistente(med: Medicamento): String? {
+    val regra = pt.upcacare.app.ui.medicamentos.formatarResumoAgendaMedicamento(med)
+    if (med.horariosPorDia.isNotEmpty()) return regra
+    return med.horarios.takeIf { it.isNotEmpty() }?.joinToString(", ")?.let {
+        listOfNotNull(it, regra).joinToString(" · ")
+    }
 }
 
 internal fun construirContextoAssistente(
@@ -513,7 +551,7 @@ internal fun construirContextoAssistente(
                 med.dosagem.takeIf { it.isNotBlank() },
                 med.principioAtivo.takeIf { it.isNotBlank() }?.let { "princípio ativo: $it" },
                 med.frequencia.takeIf { it.isNotBlank() },
-                med.horarios.takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "horários: $it" }
+                horarioAssistente(med)?.let { "horários: $it" }
             ).joinToString("; ")
             linhas += if (detalhes.isBlank()) "- ${med.nome}" else "- ${med.nome} ($detalhes)"
         }
@@ -571,12 +609,12 @@ internal fun construirContextoAssistente(
 
     val stockRegistado = dados.stock.filter { it.disponivel != null }
     if (stockRegistado.isNotEmpty()) {
-        val horariosPorId = dados.medicamentos.associate { it.id to it.horarios.size }
+        val horariosPorId = dados.medicamentos.associate { it.id to consumoDiario(it) }
         linhas += "Stock:"
         stockRegistado.take(15).forEach { item ->
             val disp = item.disponivel ?: 0L
-            val porDia = horariosPorId[item.id] ?: 0
-            val duracao = if (porDia > 0) ", ~${disp / porDia} dias" else ""
+            val porDia = horariosPorId[item.id] ?: 0.0
+            val duracao = if (porDia > 0) ", ~${(disp / porDia).toLong()} dias" else ""
             val alerta = if (item.repor) " [STOCK BAIXO, limite ${item.limite}]" else ""
             linhas += "- ${item.nome}: $disp doses$duracao$alerta"
         }
@@ -681,7 +719,7 @@ private fun responderMedicamento(
     if (med.principioAtivo.isNotBlank()) partes += "Princípio ativo: ${med.principioAtivo}"
     if (med.dosagem.isNotBlank()) partes += "Dosagem: ${med.dosagem}"
     if (med.frequencia.isNotBlank()) partes += "Frequência: ${med.frequencia}"
-    if (med.horarios.isNotEmpty()) partes += "Horários: ${med.horarios.joinToString(", ")}"
+    if (med.horarios.isNotEmpty()) partes += "Horários: ${horarioAssistente(med)}"
 
     val proxima = tomasAtivas
         .filter { it.medicamentoId == med.id && it.estado == "pendente" && it.prevista!! >= agora }

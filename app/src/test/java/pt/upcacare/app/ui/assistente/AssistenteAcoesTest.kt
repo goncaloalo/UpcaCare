@@ -133,4 +133,48 @@ class AssistenteAcoesTest {
         HistoricoAssistenteStore.limpar()
         assertTrue(HistoricoAssistenteStore.mensagens.value.isEmpty())
     }
+
+    @Test
+    fun passosHojeSemConfundirOutrosPedidos() {
+        assertEquals(true, perguntaPassosHoje("Quantos passos dei hoje?"))
+        assertEquals(false, perguntaPassosHoje("Quantos passos dei ontem?"))
+        assertEquals(false, perguntaPassosHoje("Define a meta de 5000 passos"))
+        assertEquals(false, perguntaPassosHoje("Quantos passos recomendados para idosos?"))
+        assertEquals(true, resumoPassosHoje(99, 100).contains("Falta 1 passo."))
+        assertEquals(true, resumoPassosHoje(100, 100).contains("atingiu"))
+    }
+
+    @Test
+    fun agendaSemanalEMedicamentosAmbiguos() {
+        val med = Medicamento("a", "Exemplo", "5 mg", true,
+            horariosPorDia = mapOf(1 to listOf("08:00"), 5 to listOf("20:00")))
+        assertEquals(2.0 / 7, consumoDiario(med), 0.00001)
+        assertNull(encontrarMedicamentoPorNome("Exemplo", listOf(med, med.copy(id = "b", dosagem = "10 mg"))))
+        assertEquals(0, extrairAcoesAssistente(listOf(mapOf("tipo" to "ADICIONAR_MEDICAMENTO", "nome" to "Exemplo"))).size)
+        val duplicadosValidos = extrairAcoesAssistente(
+            listOf(
+                mapOf(
+                    "tipo" to "ADICIONAR_MEDICAMENTO",
+                    "nome" to "Exemplo",
+                    "horarios" to listOf("08:00", "08:00"),
+                    "diasSemana" to listOf(3, 1, 3)
+                )
+            )
+        )
+        assertEquals(1, duplicadosValidos.size)
+        val acao = duplicadosValidos.single() as AcaoAssistente.AdicionarMedicamento
+        assertEquals(listOf("08:00"), acao.horarios)
+        assertEquals(listOf(1, 3), acao.diasSemana)
+    }
+
+
+    @Test
+    fun privilegiaTomaVencidaAntesDaProxima() {
+        val agora = 10000000L
+        val dados = DadosAssistente(medicamentos = listOf(Medicamento("a", "A", "1", true)),
+            tomas = listOf(Toma("1", "a", agora - 1080000, null, "pendente"),
+                Toma("2", "a", agora + 120000, null, "pendente")))
+        assertEquals("1", encontrarTomaPendenteAlvo(null, dados, agora)?.first?.id)
+    }
+
 }

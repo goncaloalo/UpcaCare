@@ -209,9 +209,8 @@ class UpcaCareUiTest {
     }
 
     @Test
-    fun bolhaMensagemAssistente_mostraCopiarSelecionarPartilharAcoesEAtalho() {
+    fun bolhaMensagemAssistente_mostraCopiarPartilharAcoesEAtalho() {
         var atalhoClicado: AtalhoAssistente? = null
-        var textoSelecionado: String? = null
 
         composeRule.setContent {
             UpcaCareTheme {
@@ -223,7 +222,6 @@ class UpcaCareUiTest {
                             texto = "adiciona 70kg nos sinais vitais"
                         ),
                         onAtalho = {},
-                        onSelecionarTexto = { textoSelecionado = it }
                     )
                     BolhaMensagem(
                         mensagem = MensagemAssistente(
@@ -238,7 +236,6 @@ class UpcaCareUiTest {
                         ),
                         onAtalho = { atalhoClicado = it },
                         vozHelper = null,
-                        onSelecionarTexto = { textoSelecionado = it }
                     )
                 }
             }
@@ -250,8 +247,7 @@ class UpcaCareUiTest {
         composeRule.onNodeWithText("Peso registado: 70 kg").assertIsDisplayed()
         composeRule.onNodeWithText("Partilhar").assertIsDisplayed()
 
-        composeRule.onAllNodesWithText("Selecionar").onFirst().performClick()
-        assertEquals("adiciona 70kg nos sinais vitais", textoSelecionado)
+        composeRule.onNodeWithText("Selecionar").assertDoesNotExist()
 
         composeRule.onAllNodesWithText("Copiar").onFirst().performClick()
         composeRule.onNodeWithText("Copiado").assertIsDisplayed()

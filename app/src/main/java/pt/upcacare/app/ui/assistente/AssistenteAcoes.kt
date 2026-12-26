@@ -41,7 +41,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
-import kotlin.math.abs
 
 data class ResultadoAcaoAssistente(
     val sucesso: Boolean,
@@ -139,24 +138,24 @@ internal fun extrairAcoesAssistente(raw: Any?): List<AcaoAssistente> {
                 val nome = (mapa["nome"] as? String)?.trim()?.take(160)?.takeIf { it.isNotEmpty() }
                     ?: return@mapNotNull null
                 val sos = mapa["sos"] as? Boolean ?: false
-                val horarios = (mapa["horarios"] as? List<*>)
-                    ?.mapNotNull { (it as? String)?.trim()?.takeIf(REGEX_HORA::matches) }
-                    ?.distinct()
-                    ?.sorted()
-                    .orEmpty()
-                val diasSemana = (mapa["diasSemana"] as? List<*>)
-                    ?.mapNotNull { (it as? Number)?.toInt() }
-                    ?.filter { it in 1..7 }
-                    ?.distinct()
-                    ?.sorted()
-                    .orEmpty()
+                val horariosBrutos = mapa["horarios"] as? List<*>
+                val horariosValidados = horariosBrutos?.mapNotNull { (it as? String)?.trim()?.takeIf(REGEX_HORA::matches) }
+                val horarios = horariosValidados?.distinct()?.sorted().orEmpty()
+                if (!sos && (horariosBrutos == null || horarios.isEmpty() || horariosValidados?.size != horariosBrutos.size)) {
+                    return@mapNotNull null
+                }
+                val diasBrutos = mapa["diasSemana"] as? List<*>
+                val diasValidados = diasBrutos?.mapNotNull { (it as? Number)?.toInt()?.takeIf { d -> d in 1..7 } }
+                val diasSemana = diasValidados?.distinct()?.sorted().orEmpty()
                 val intervalo = (mapa["intervaloDias"] as? Number)?.toInt()?.takeIf { it in 2..90 } ?: 1
+                if (!sos && ((diasBrutos != null && diasValidados?.size != diasBrutos.size) ||
+                        (diasSemana.isNotEmpty() && intervalo > 1))) return@mapNotNull null
                 val duracao = (mapa["duracaoDias"] as? Number)?.toInt()?.takeIf { it in 1..365 }
                 AcaoAssistente.AdicionarMedicamento(
                     nome = nome,
                     principioAtivo = (mapa["principioAtivo"] as? String)?.trim().orEmpty().take(160),
                     dosagem = (mapa["dosagem"] as? String)?.trim().orEmpty().take(120),
-                    horarios = if (sos) emptyList() else horarios.ifEmpty { listOf("08:00") },
+                    horarios = if (sos) emptyList() else horarios,
                     diasSemana = diasSemana,
                     intervaloDias = intervalo,
                     duracaoDias = duracao,
@@ -236,12 +235,13 @@ internal fun encontrarMedicamentoPorNome(
 ): Medicamento? {
     val alvo = nomeConsulta?.let(::normalizarBuscaAssistente)?.takeIf { it.isNotEmpty() } ?: return null
     val ativos = medicamentos.filter { it.ativo }
-    return ativos.firstOrNull { normalizarBuscaAssistente(it.nome) == alvo }
-        ?: ativos.firstOrNull {
-            val n = normalizarBuscaAssistente(it.nome)
-            val p = normalizarBuscaAssistente(it.principioAtivo)
-            n.contains(alvo) || alvo.contains(n) || (p.length >= 4 && (p.contains(alvo) || alvo.contains(p)))
-        }
+    val exatos = ativos.filter { normalizarBuscaAssistente(it.nome) == alvo }
+    if (exatos.isNotEmpty()) return exatos.singleOrNull()
+    return ativos.singleOrNull {
+        val n = normalizarBuscaAssistente(it.nome)
+        val p = normalizarBuscaAssistente(it.principioAtivo)
+        alvo.length >= 4 && (n.contains(alvo) || p == alvo)
+    }
 }
 
 internal fun encontrarTomaPendenteAlvo(
@@ -264,9 +264,10 @@ internal fun encontrarTomaPendenteAlvo(
 
     // Prefere a toma pendente mais próxima do momento atual (dentro de 24h) ou a próxima futura.
     val janela24h = 24L * 60L * 60L * 1000L
+    // Uma toma vencida recentemente tem prioridade sobre uma futura.
     val escolhida = candidatas
-        .filter { abs(it.prevista!! - agoraMillis) <= janela24h }
-        .minByOrNull { abs(it.prevista!! - agoraMillis) }
+        .filter { it.prevista!! in (agoraMillis - janela24h)..agoraMillis }
+        .maxByOrNull { it.prevista!! }
         ?: candidatas.filter { it.prevista!! >= agoraMillis }.minByOrNull { it.prevista!! }
         ?: candidatas.maxByOrNull { it.prevista!! }
         ?: return null
@@ -432,9 +433,12 @@ class AssistenteAcoesExecutor @Inject constructor(
                 }
             )
         val (toma, med) = alvo
+        if (pt.upcacare.app.repositories.RegistoTomaPendente.aguardaSincronizacao(context, uid, toma.id)) {
+            return ResultadoAcaoAssistente(false, "Já existe um registo em sincronização para esta toma.")
+        }
         TomaAcoes.registar(context, uid, toma.id, acao.realizada)
         val estadoTexto = if (acao.realizada) "tomada" else "não tomada"
-        return ResultadoAcaoAssistente(true, "Toma de ${med.nome} marcada como $estadoTexto")
+        return ResultadoAcaoAssistente(true, "Pedido em fila para ${med.nome} ($estadoTexto). Aguarda sincronização.")
     }
 
     private suspend fun executarAdiarToma(

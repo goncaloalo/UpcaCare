@@ -1388,7 +1388,7 @@ internal fun AtalhoPassosConteudo(
 
 // Devolve null se não houver permissão, dados ou acesso ao Health Connect
 @RequiresApi(34)
-private suspend fun lerPassosDeHoje(context: Context): Long? {
+internal suspend fun lerPassosDeHoje(context: Context): Long? {
     if (context.checkSelfPermission(PERMISSAO_PASSOS) != PackageManager.PERMISSION_GRANTED) return null
     val gestor = context.getSystemService(HealthConnectManager::class.java) ?: return null
     val agora = Instant.now()
