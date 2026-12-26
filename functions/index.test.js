@@ -124,7 +124,7 @@ test("sanitizarAcaoAssistente valida todos os tipos suportados e rejeita incompl
     { tipo: "REGISTAR_SINAL_VITAL", sinalTipo: "tensao_arterial", valorPrincipal: 120, valorSecundario: 80, pulso: 70, nota: null }
   );
   assert.deepEqual(
-    sanitizarAcaoAssistente({ tipo: "ADICIONAR_MEDICAMENTO", nome: "Ben-u-ron", horarios: ["8:00", "20:00"], diasSemana: [5, 1, 9] }),
+    sanitizarAcaoAssistente({ tipo: "ADICIONAR_MEDICAMENTO", nome: "Ben-u-ron", horarios: ["8:00", "20:00", "08:00"], diasSemana: [5, 1, 5] }),
     {
       tipo: "ADICIONAR_MEDICAMENTO",
       nome: "Ben-u-ron",
@@ -136,6 +136,10 @@ test("sanitizarAcaoAssistente valida todos os tipos suportados e rejeita incompl
       duracaoDias: null,
       sos: false
     }
+  );
+  assert.equal(
+    sanitizarAcaoAssistente({ tipo: "ADICIONAR_MEDICAMENTO", nome: "Ben-u-ron", horarios: ["08:00"], diasSemana: [1, 9] }),
+    null
   );
   assert.deepEqual(
     sanitizarAcaoAssistente({ tipo: "DEFINIR_OBJETIVO_PASSOS", objetivoPassos: 10000 }),
@@ -324,4 +328,10 @@ test("extrairDocumentoMedico sanitiza tipoDocumento/datas invalidas, limita a 20
   assert.equal(extrairDocumentoMedico(null), null);
   assert.equal(extrairDocumentoMedico("nao e json"), null);
   assert.equal(extrairDocumentoMedico("[]"), null);
+});
+test("Não inventa horários nem descarta horas inválidas", () => {
+  const med = { tipo: "ADICIONAR_MEDICAMENTO", nome: "Exemplo" };
+  assert.equal(sanitizarAcaoAssistente(med), null);
+  assert.equal(sanitizarAcaoAssistente({...med, horarios:["12:00", "25:00"]}), null);
+  assert.deepEqual(sanitizarAcaoAssistente({...med, sos:true}).horarios, []);
 });

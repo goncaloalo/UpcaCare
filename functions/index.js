@@ -49,14 +49,34 @@ function erroFoiTimeout(erro) {
   return status === 504 || nome.includes("Timeout") || msg.includes("timed out") || msg.includes("aborted due to timeout");
 }
 
-async function criarInteracaoComFallback(client, baseParams, etiqueta, timeoutMsOverride = null) {
+async function criarInteracaoComFallback(
+  client,
+  baseParams,
+  etiqueta,
+  timeoutMsOverride = null,
+  prazoTotalMs = null
+) {
   let ultimoErro;
   let tentouAlgum = false;
+  const limiteFinal = prazoTotalMs ? Date.now() + prazoTotalMs : null;
 
   for (let i = 0; i < MODELOS_GEMINI.length; i++) {
     const cfg = MODELOS_GEMINI[i];
     if (modelosIndisponiveis.ler(cfg.model) && i < MODELOS_GEMINI.length - 1) {
       continue;
+    }
+    let timeoutAtual = timeoutMsOverride ?? cfg.timeoutMs;
+    if (limiteFinal !== null) {
+      const restante = limiteFinal - Date.now();
+      if (restante < 3_000) {
+        if (!ultimoErro) {
+          const erroPrazo = new Error("Request timed out: prazo total excedido");
+          erroPrazo.name = "TimeoutError";
+          ultimoErro = erroPrazo;
+        }
+        break;
+      }
+      timeoutAtual = Math.min(timeoutAtual, restante);
     }
     tentouAlgum = true;
     try {
@@ -71,7 +91,7 @@ async function criarInteracaoComFallback(client, baseParams, etiqueta, timeoutMs
           }
         },
         {
-          timeout_ms: timeoutMsOverride ?? cfg.timeoutMs,
+          timeout_ms: timeoutAtual,
           retries: { strategy: "none" }
         }
       );
@@ -281,7 +301,7 @@ exports.perguntarAssistente = onCall({
     "És o assistente inteligente e agente da aplicação UpcaCare. Conversas de forma natural, empática, clara e útil em português europeu.\n" +
     "PODES EXECUTAR AÇÕES REAIS na aplicação através do array JSON 'acoes' sempre que o utilizador pedir para registar, adicionar, atualizar, marcar, adiar, configurar ou abrir algo:\n" +
     "1. REGISTAR_SINAL_VITAL: sinalTipo ('tensao_arterial' | 'glicemia' | 'peso' | 'temperatura'), valorPrincipal (número; ex.: 70 para peso, 125 para sistólica, 105 para glicemia, 37.2 para temperatura), valorSecundario (diastólica obrigatória em tensao_arterial, null nos outros), pulso (opcional inteiro em tensao_arterial), nota (opcional).\n" +
-    "2. ADICIONAR_MEDICAMENTO: nome (obrigatório), principioAtivo, dosagem, horarios (array 'HH:mm', ex.: ['08:00','20:00']; padrão ['08:00'] se não for SOS), diasSemana (opcional 1=Seg..7=Dom), intervaloDias (opcional >=2), duracaoDias (opcional 1..365), sos (true se SOS).\n" +
+    "2. ADICIONAR_MEDICAMENTO: nome (obrigatório), principioAtivo, dosagem, horarios (array 'HH:mm', ex.: ['08:00','20:00']; obrigatório se não for SOS, nunca inventes horários), diasSemana (opcional 1=Seg..7=Dom), intervaloDias (opcional >=2), duracaoDias (opcional 1..365), sos (true se SOS).\n" +
     "3. REGISTAR_TOMA: medicamentoNome (nome do medicamento ou null para próxima/atual toma pendente), realizada (true=tomei, false=não tomei).\n" +
     "4. ADIAR_TOMA: medicamentoNome (ou null), minutos (5, 10, 15, 30 ou 60) OU hora ('HH:mm').\n" +
     "5. ADICIONAR_EXAME: nome, data ('dd/MM/yyyy' calculada a partir da data atual no contexto), hora ('HH:mm'), local, preparacao.\n" +
@@ -294,11 +314,11 @@ exports.perguntarAssistente = onCall({
     "12. ABRIR_ECRA: ecra (HOME, MEDICAMENTOS, ADICIONAR_MEDICAMENTO, EXAMES, CALENDARIO, PERFIL, ALERTAS, STOCK, RECEITAS, ESTATISTICAS, HISTORICO, SINAIS_VITAIS, RELATORIO, PASSOS, CARTAO_EMERGENCIA, COFRE, FOTOS, FARMACIAS, DIGITALIZAR, MAIS).\n" +
     "Regras obrigatórias:\n" +
     "- Emite ações em 'acoes' APENAS quando o utilizador pedir explicitamente para fazer essa alteração ou abrir um ecrã, e só quando tiveres os dados mínimos obrigatórios (ex.: ADICIONAR_EXAME exige nome + data + hora; tensao_arterial exige sistólica e diastólica). Se faltar algum dado obrigatório, pergunta ao utilizador sem emitir ação incompleta.\n" +
-    "- Nunca digas que não consegues adicionar/alterar quando existe uma ação suportada acima — executa-a colocando-a em 'acoes' e confirma na 'resposta' o que estás a registar/fazer.\n" +
+    "- Nunca digas que não consegues adicionar/alterar quando existe uma ação suportada acima — propõe a ação para confirmação. Nunca afirmes que já foi executada.\n" +
     "- Para ações irreversíveis não suportadas (ex.: eliminar conta ou apagar medicamento), explica que devem ser confirmadas manualmente no ecrã respetivo e define 'atalho'.\n" +
     "- Para sintomas, quedas ou dúvidas clínicas, sê empático, dá orientações práticas seguras e sugere médico, SNS 24 (808 24 24 24) ou 112 em sinais de gravidade (sem diagnósticos definitivos nem alterar doses).\n" +
     "- Evita markdown com asteriscos; usa frases claras ou pontos com '• '.\n" +
-    "- Em 'atalho', indica o ecrã mais relevante da UpcaCare (ex.: 'SINAIS_VITAIS' após registar peso) ou null.";
+    "- Responde diretamente à pergunta com os dados disponíveis. Nunca digas que estás a abrir uma página. A navegação é sempre opcional através de um botão. Em 'atalho', indica o ecrã mais relevante da UpcaCare (ex.: 'SINAIS_VITAIS' após registar peso) ou null.";
 
   const partesEntrada = [];
   if (validado.contexto) {
@@ -331,7 +351,9 @@ exports.perguntarAssistente = onCall({
           max_output_tokens: 1500
         }
       },
-      "perguntarAssistente"
+      "perguntarAssistente",
+      null,
+      36_000
     );
   } catch (erro) {
     const status = statusDeErroGemini(erro);
@@ -417,7 +439,8 @@ exports.analisarDocumentoMedico = onCall({
         }
       },
       "analisarDocumentoMedico",
-      25_000
+      24_000,
+      52_000
     );
   } catch (erro) {
     const status = statusDeErroGemini(erro);

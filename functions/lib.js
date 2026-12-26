@@ -259,16 +259,20 @@ function sanitizarAcaoAssistente(raw) {
       const nome = texto(raw.nome, 160);
       if (!nome) return null;
       const sos = raw.sos === true;
-      const horarios = Array.isArray(raw.horarios)
-        ? [...new Set(raw.horarios.map(normalizarHoraHhMm).filter(Boolean))].slice(0, 8)
-        : [];
-      const diasSemana = Array.isArray(raw.diasSemana)
-        ? [...new Set(raw.diasSemana.filter(d => Number.isInteger(d) && d >= 1 && d <= 7))].sort((a, b) => a - b)
-        : [];
+      const horariosBrutos = Array.isArray(raw.horarios) ? raw.horarios : [];
+      const horarios = [...new Set(horariosBrutos.map(normalizarHoraHhMm).filter(Boolean))].slice(0, 8);
+      if (!sos && (!horarios.length || horariosBrutos.length > 8 ||
+          horariosBrutos.some(h => !normalizarHoraHhMm(h)))) return null;
+      const diasBrutos = Array.isArray(raw.diasSemana) ? raw.diasSemana : [];
+      const diasSemana = [...new Set(diasBrutos.filter(d => Number.isInteger(d) && d >= 1 && d <= 7))].sort((a, b) => a - b);
       const intervaloDias =
         Number.isInteger(raw.intervaloDias) && raw.intervaloDias >= 2 && raw.intervaloDias <= 90
           ? raw.intervaloDias
           : 1;
+      if (!sos && ((diasSemana.length && intervaloDias > 1) ||
+          diasBrutos.some(d => !Number.isInteger(d) || d < 1 || d > 7) ||
+          (raw.intervaloDias != null && raw.intervaloDias !== intervaloDias) ||
+          (raw.duracaoDias != null && (!Number.isInteger(raw.duracaoDias) || raw.duracaoDias < 1 || raw.duracaoDias > 365)))) return null;
       const duracaoDias =
         Number.isInteger(raw.duracaoDias) && raw.duracaoDias >= 1 && raw.duracaoDias <= 365
           ? raw.duracaoDias
@@ -278,7 +282,7 @@ function sanitizarAcaoAssistente(raw) {
         nome,
         principioAtivo: texto(raw.principioAtivo, 160) || "",
         dosagem: texto(raw.dosagem, 120) || "",
-        horarios: sos ? [] : (horarios.length > 0 ? horarios : ["08:00"]),
+        horarios: sos ? [] : horarios,
         diasSemana,
         intervaloDias,
         duracaoDias,

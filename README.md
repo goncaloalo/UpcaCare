@@ -5,7 +5,7 @@ Aplicação Android para gestão de medicação, exames, sinais vitais e acompan
 ## Tecnologias
 
 - **Android:** Kotlin, Jetpack Compose (Material 3), MVVM com Hilt, Navigation Compose, WorkManager, CameraX, ML Kit Barcode Scanning, Jsoup (INFOMED) e `TextToSpeech` / `RecognizerIntent` (`pt-PT`).
-- **Backend & IA:** Firebase Authentication, Cloud Firestore, Cloud Functions for Firebase (Node 22, região `europe-west1`) e `@google/genai` (Gemini Interactions API com fallback automático `gemini-4-neon` → `gemini-4-hydrogen` → `gemini-3.5-flash-lite`).
+- **Backend & IA:** Firebase Authentication, Cloud Firestore, Cloud Functions for Firebase (Node 22, região `europe-west1`) e `@google/genai` (Gemini Interactions API com fallback automático `gemini-4-hydrogen` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`).
 
 ## Funcionalidades principais (V1 + V2)
 
