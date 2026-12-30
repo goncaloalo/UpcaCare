@@ -206,6 +206,17 @@ class AssistenteViewModel @Inject constructor(
             is AcaoAssistente.DefinirEscalaTexto -> "Alterar tamanho do texto para ${acao.escala.rotulo}"
             is AcaoAssistente.DefinirObjetivoPassos ->
                 "Definir objetivo diário para ${pt.upcacare.app.ui.saude.formatarNumeroPassos(acao.objetivo.toLong())} passos"
+            is AcaoAssistente.AtualizarDoencasCronicas -> {
+                val partes = buildList {
+                    nomesDoencasCronicas(acao.adicionar).takeIf { it.isNotEmpty() }?.let {
+                        add("Adicionar doenças crónicas ao perfil: ${it.joinToString(", ")}")
+                    }
+                    nomesDoencasCronicas(acao.remover).takeIf { it.isNotEmpty() }?.let {
+                        add("Remover doenças crónicas do perfil: ${it.joinToString(", ")}")
+                    }
+                }
+                partes.joinToString("\n").ifBlank { "Atualizar doenças crónicas do perfil" }
+            }
             AcaoAssistente.MarcarAlertasLidos -> "Marcar todos os alertas como lidos"
         }
         if ((acao is AcaoAssistente.RegistarToma || acao is AcaoAssistente.AdiarToma) && alvo == null)

@@ -311,7 +311,8 @@ exports.perguntarAssistente = onCall({
     "9. DEFINIR_TEMA: tema ('SISTEMA' | 'CLARO' | 'ESCURO').\n" +
     "10. DEFINIR_ESCALA_TEXTO: escalaTexto ('NORMAL' | 'GRANDE' | 'MUITO_GRANDE').\n" +
     "11. DEFINIR_OBJETIVO_PASSOS: objetivoPassos (inteiro 100..100000).\n" +
-    "12. ABRIR_ECRA: ecra (HOME, MEDICAMENTOS, ADICIONAR_MEDICAMENTO, EXAMES, CALENDARIO, PERFIL, ALERTAS, STOCK, RECEITAS, ESTATISTICAS, HISTORICO, SINAIS_VITAIS, DOENCAS_CRONICAS, RELATORIO, PASSOS, CARTAO_EMERGENCIA, COFRE, FOTOS, FARMACIAS, DIGITALIZAR, MAIS).\n" +
+    "12. ATUALIZAR_DOENCAS_CRONICAS: doencasAdicionar (array opcional de IDs: 'diabetes' | 'hipertensao' | 'insuficiencia_cardiaca' | 'asma' | 'dpoc' | 'doenca_renal' | 'obesidade'), doencasRemover (array opcional dos mesmos IDs). Usa sempre que o utilizador pedir para adicionar, indicar ou remover doenças crónicas do perfil (ex.: 'adiciona diabetes', 'tenho hipertensão e asma', 'remove obesidade').\n" +
+    "13. ABRIR_ECRA: ecra (HOME, MEDICAMENTOS, ADICIONAR_MEDICAMENTO, EXAMES, CALENDARIO, PERFIL, ALERTAS, STOCK, RECEITAS, ESTATISTICAS, HISTORICO, SINAIS_VITAIS, DOENCAS_CRONICAS, RELATORIO, PASSOS, CARTAO_EMERGENCIA, COFRE, FOTOS, FARMACIAS, DIGITALIZAR, MAIS).\n" +
     "Regras obrigatórias:\n" +
     "- Emite ações em 'acoes' APENAS quando o utilizador pedir explicitamente para fazer essa alteração ou abrir um ecrã, e só quando tiveres os dados mínimos obrigatórios (ex.: ADICIONAR_EXAME exige nome + data + hora; tensao_arterial exige sistólica e diastólica). Se faltar algum dado obrigatório, pergunta ao utilizador sem emitir ação incompleta.\n" +
     "- Nunca digas que não consegues adicionar/alterar quando existe uma ação suportada acima — propõe a ação para confirmação. Nunca afirmes que já foi executada.\n" +

@@ -16,6 +16,10 @@ import pt.upcacare.app.repositories.ResultWrapper
 import pt.upcacare.app.repositories.Toma
 import pt.upcacare.app.repositories.TomaAcoes
 import pt.upcacare.app.repositories.encontrarDuplicado
+import pt.upcacare.app.ui.cronic.DoencaCronica
+import pt.upcacare.app.ui.cronic.DoencasCronicasRepository
+import pt.upcacare.app.ui.cronic.nomesDoencasCronicas
+import pt.upcacare.app.ui.cronic.normalizarIdsDoencas
 import pt.upcacare.app.ui.medicamentos.DIAS_SEMANA_AGENDA
 import pt.upcacare.app.ui.medicamentos.ModoAgenda
 import pt.upcacare.app.ui.medicamentos.adicionarDias
@@ -106,6 +110,11 @@ sealed interface AcaoAssistente {
     data class DefinirEscalaTexto(val escala: EscalaTexto) : AcaoAssistente
 
     data class DefinirObjetivoPassos(val objetivo: Int) : AcaoAssistente
+
+    data class AtualizarDoencasCronicas(
+        val adicionar: List<String>,
+        val remover: List<String>
+    ) : AcaoAssistente
 
     data class AbrirEcra(val ecra: AtalhoAssistente) : AcaoAssistente
 }
@@ -226,6 +235,22 @@ internal fun extrairAcoesAssistente(raw: Any?): List<AcaoAssistente> {
                     ?: return@mapNotNull null
                 AcaoAssistente.DefinirObjetivoPassos(obj)
             }
+            "ATUALIZAR_DOENCAS_CRONICAS" -> {
+                fun lerDoencas(rawLista: Any?): List<String>? {
+                    if (rawLista == null) return emptyList()
+                    val lista = rawLista as? List<*> ?: return null
+                    val validas = lista.mapNotNull { item ->
+                        val id = (item as? String)?.trim()?.lowercase(Locale.ROOT)
+                        DoencaCronica.deId(id)?.id
+                    }
+                    if (validas.size != lista.size) return null
+                    return normalizarIdsDoencas(validas)
+                }
+                val adicionar = lerDoencas(mapa["doencasAdicionar"]) ?: return@mapNotNull null
+                val remover = lerDoencas(mapa["doencasRemover"]) ?: return@mapNotNull null
+                if (adicionar.isEmpty() && remover.isEmpty()) return@mapNotNull null
+                AcaoAssistente.AtualizarDoencasCronicas(adicionar, remover)
+            }
             "ABRIR_ECRA" -> {
                 val ecra = atalhoDeNome(mapa["ecra"] as? String) ?: return@mapNotNull null
                 AcaoAssistente.AbrirEcra(ecra)
@@ -289,6 +314,7 @@ internal fun combinarDataHoraExame(dataDdMmYyyy: String, horaHhMm: String): Date
 
 class AssistenteAcoesExecutor @Inject constructor(
     private val sinaisVitaisRepository: SinaisVitaisRepository,
+    private val doencasCronicasRepository: DoencasCronicasRepository,
     private val medicamentosRepository: MedicamentosRepository,
     private val exameRepository: ExameRepository,
     private val stockRepository: StockRepository,
@@ -332,6 +358,7 @@ class AssistenteAcoesExecutor @Inject constructor(
                     "Objetivo diário atualizado para ${formatarNumeroPassos(acao.objetivo.toLong())} passos"
                 )
             }
+            is AcaoAssistente.AtualizarDoencasCronicas -> executarAtualizarDoencasCronicas(uid, acao)
             is AcaoAssistente.AbrirEcra -> ResultadoAcaoAssistente(
                 sucesso = true,
                 resumo = "A abrir ${acao.ecra.rotulo.lowercase()}",
@@ -369,6 +396,22 @@ class AssistenteAcoesExecutor @Inject constructor(
             true,
             "${acao.tipo.rotulo} registado: ${formatarValorSinal(registo)}"
         )
+    }
+
+    private suspend fun executarAtualizarDoencasCronicas(
+        uid: String,
+        acao: AcaoAssistente.AtualizarDoencasCronicas
+    ): ResultadoAcaoAssistente {
+        val atuais = doencasCronicasRepository.observar(uid).first()
+        val atualizadas = normalizarIdsDoencas((atuais + acao.adicionar) - acao.remover.toSet())
+        doencasCronicasRepository.guardar(uid, atualizadas)
+        val nomes = nomesDoencasCronicas(atualizadas)
+        val resumo = if (nomes.isEmpty()) {
+            "Doenças crónicas removidas do perfil."
+        } else {
+            "Doenças crónicas atualizadas: ${nomes.joinToString(", ")}"
+        }
+        return ResultadoAcaoAssistente(true, resumo)
     }
 
     private suspend fun executarAdicionarMedicamento(
