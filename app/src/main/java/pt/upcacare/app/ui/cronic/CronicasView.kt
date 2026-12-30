@@ -194,7 +194,14 @@ private fun ListaRegistos(
                 color = UpcaMuted
             )
             tipos.forEach { tipo ->
-                CartaoRegisto(tipo, estado.registos) { onAbrirMedicao(tipo) }
+                val ultima = remember(estado.registos, tipo) {
+                    estado.registos.filter { it.tipo == tipo }.maxByOrNull { it.dataHora }
+                }
+                CartaoRegistoMedicaoCronica(
+                    tipo = tipo,
+                    ultimaHoje = ultima?.takeIf { feitaHoje(it) },
+                    onClick = { onAbrirMedicao(tipo) }
+                )
             }
             UpcaSecondaryButton(
                 onClick = onAbrirDoencas,
@@ -211,18 +218,15 @@ private fun ListaRegistos(
     }
 }
 
-// Cartão de um registo: fica em destaque âmbar enquanto não houver medição hoje
+// Cartão de um registo diário: fica em destaque âmbar enquanto não houver medição hoje
 @Composable
-private fun CartaoRegisto(
+internal fun CartaoRegistoMedicaoCronica(
     tipo: TipoSinalVital,
-    registos: List<RegistoSinalVital>,
+    ultimaHoje: RegistoSinalVital?,
     onClick: () -> Unit
 ) {
-    val ultima = remember(registos, tipo) {
-        registos.filter { it.tipo == tipo }.maxByOrNull { it.dataHora }
-    }
-    val emFalta = !feitaHoje(ultima)
-    val nivel = if (!emFalta) ultima?.let(::classificarSinal) else null
+    val emFalta = ultimaHoje == null
+    val nivel = ultimaHoje?.let(::classificarSinal)
 
     UpcaCard(
         modifier = Modifier.fillMaxWidth(),
@@ -253,8 +257,8 @@ private fun CartaoRegisto(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        if (emFalta || ultima == null) "Ainda sem registo de hoje."
-                        else "Hoje: ${formatarValorSinal(ultima)}",
+                        if (ultimaHoje == null) "Ainda sem registo de hoje."
+                        else "Hoje: ${formatarValorSinal(ultimaHoje)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = UpcaMuted
                     )

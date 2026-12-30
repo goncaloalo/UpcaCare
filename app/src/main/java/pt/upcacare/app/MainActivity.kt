@@ -486,6 +486,8 @@ class MainActivity : ComponentActivity() {
                                         onStock = { navController.navigate("mais/stock") },
                                         onSaude = { navController.navigate("mais/saude") },
                                         onReceitas = { navController.navigate("mais/receitas") },
+                                        onCronicas = { navController.navigate("mais/cronicas") },
+                                        onRegistarMedicao = { tipo -> navController.navigate("mais/cronicas/medicao/${tipo.chave}") },
                                         onExames = {
                                             rotaComVoltar = Screen.Exames.route
                                             navController.navigate(Screen.Exames.route)
