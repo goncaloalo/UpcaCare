@@ -11,7 +11,9 @@ const {
   erroQuotaZeroFreeTier,
   MAX_BYTES_DOCUMENTO,
   validarPedidoDocumento,
-  extrairDocumentoMedico
+  extrairDocumentoMedico,
+  validarPedidoSugestaoExame,
+  normalizarSugestaoPreparacao
 } = require("./lib");
 
 test("normalizarGtin valida EAN-13 e EAN-8 e rejeita digito de controlo errado", () => {
@@ -359,4 +361,24 @@ test("Não inventa horários nem descarta horas inválidas", () => {
   assert.equal(sanitizarAcaoAssistente(med), null);
   assert.equal(sanitizarAcaoAssistente({...med, horarios:["12:00", "25:00"]}), null);
   assert.deepEqual(sanitizarAcaoAssistente({...med, sos:true}).horarios, []);
+});
+
+test("validarPedidoSugestaoExame e normalizarSugestaoPreparacao validam e formatam pontos", () => {
+  assert.ok(validarPedidoSugestaoExame({ nomeExame: "ab" }).erro);
+  assert.ok(validarPedidoSugestaoExame({}).erro);
+  assert.deepEqual(
+    validarPedidoSugestaoExame({ nomeExame: "  Broncoscopia flexível  " }),
+    { nomeExame: "Broncoscopia flexível" }
+  );
+
+  const normalizada = normalizarSugestaoPreparacao(
+    "Aqui estão os cuidados:\n- **Jejum** de 6 horas.\n2. Ir acompanhado.\n• Confirmar medicação com o médico."
+  );
+  assert.equal(
+    normalizada,
+    "• Jejum de 6 horas.\n• Ir acompanhado.\n• Confirmar medicação com o médico."
+  );
+
+  assert.equal(normalizarSugestaoPreparacao("   "), null);
+  assert.equal(normalizarSugestaoPreparacao(null), null);
 });
