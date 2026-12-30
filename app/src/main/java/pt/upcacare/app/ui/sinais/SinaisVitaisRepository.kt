@@ -2,6 +2,7 @@ package pt.upcacare.app.ui.sinais
 
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
@@ -14,12 +15,16 @@ import javax.inject.Inject
 class SinaisVitaisRepository @Inject constructor(
     private val db: FirebaseFirestore
 ) {
+    private fun utilizador(uid: String) =
+        db.collection("users").document(uid)
+
     private fun colecao(uid: String) =
-        db.collection("users").document(uid).collection("registosSaude")
+        utilizador(uid).collection("registosSaude")
 
     fun observar(uid: String): Flow<List<RegistoSinalVital>> = callbackFlow {
         val registo = colecao(uid)
             .orderBy("dataHora", Query.Direction.DESCENDING)
+            .limit(500)
             .addSnapshotListener { snapshot, erro ->
                 if (erro != null) {
                     close(erro)
@@ -31,10 +36,15 @@ class SinaisVitaisRepository @Inject constructor(
     }
 
     suspend fun adicionar(uid: String, registo: RegistoSinalVital): String {
-        val normalizado = if (registo.tipo == TipoSinalVital.TENSAO_ARTERIAL) {
-            registo
+        val momentoValido = if (registo.tipo == TipoSinalVital.GLICEMIA) {
+            registo.momento?.trim()?.take(40)?.takeIf { it.isNotEmpty() }
         } else {
-            registo.copy(valorSecundario = null, pulso = null)
+            null
+        }
+        val normalizado = if (registo.tipo == TipoSinalVital.TENSAO_ARTERIAL) {
+            registo.copy(momento = null)
+        } else {
+            registo.copy(valorSecundario = null, pulso = null, momento = momentoValido)
         }
         validarRegistoSinal(normalizado)?.let { throw IllegalArgumentException(it) }
 
@@ -48,16 +58,40 @@ class SinaisVitaisRepository @Inject constructor(
             put("valorPrincipal", normalizado.valorPrincipal)
             normalizado.valorSecundario?.let { put("valorSecundario", it) }
             normalizado.pulso?.let { put("pulso", it) }
+            normalizado.momento?.let { put("momento", it) }
             put("dataHora", Timestamp(Date(dataHoraMillis)))
             put("nota", normalizado.nota.trim().take(200))
         }
-        val ref = colecao(uid).add(dados).await()
+        val ref = colecao(uid).document()
+        val lote = db.batch()
+        lote.set(ref, dados)
+        lote.set(
+            utilizador(uid).collection("auditoria").document(),
+            mapOf(
+                "dataHora" to FieldValue.serverTimestamp(),
+                "acao" to "criar sinal vital",
+                "entidade" to "registosSaude",
+                "idEntidade" to ref.id
+            )
+        )
+        lote.commit().await()
         return ref.id
     }
 
     suspend fun remover(uid: String, id: String) {
         if (id.isBlank()) return
-        colecao(uid).document(id).delete().await()
+        val lote = db.batch()
+        lote.delete(colecao(uid).document(id))
+        lote.set(
+            utilizador(uid).collection("auditoria").document(),
+            mapOf(
+                "dataHora" to FieldValue.serverTimestamp(),
+                "acao" to "remover sinal vital",
+                "entidade" to "registosSaude",
+                "idEntidade" to id
+            )
+        )
+        lote.commit().await()
     }
 
     suspend fun listarNoPeriodo(
@@ -88,6 +122,11 @@ class SinaisVitaisRepository @Inject constructor(
         } else {
             null
         }
+        val momento = if (tipo == TipoSinalVital.GLICEMIA) {
+            doc.getString("momento")?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
         return RegistoSinalVital(
             id = doc.id,
             tipo = tipo,
@@ -95,7 +134,8 @@ class SinaisVitaisRepository @Inject constructor(
             valorSecundario = valorSecundario,
             pulso = pulso,
             dataHora = dataHora,
-            nota = doc.getString("nota").orEmpty()
+            nota = doc.getString("nota").orEmpty(),
+            momento = momento
         )
     }
 }
