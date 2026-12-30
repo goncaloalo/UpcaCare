@@ -78,7 +78,9 @@ import java.util.TimeZone
 fun ProfileView(
     modifier: Modifier = Modifier,
     onLogout: (() -> Unit)? = null,
-    onContaEliminada: (() -> Unit)? = null
+    onContaEliminada: (() -> Unit)? = null,
+    onGerirDoencas: (() -> Unit)? = null,
+    onAbrirCronicas: (() -> Unit)? = null
 ) {
 
     val viewModel: ProfileViewModel = hiltViewModel()
@@ -282,6 +284,54 @@ fun ProfileView(
                 )
             } else {
                 Text("Guardar alterações", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+
+        if (onGerirDoencas != null) {
+            UpcaCard(Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Doenças crónicas", style = MaterialTheme.typography.titleMedium, color = UpcaTitle)
+                    Text(
+                        if (uiState.doencasCronicas.isEmpty()) {
+                            "Nenhuma doença crónica indicada. Indique as suas condições para ativar registos diários dedicados."
+                        } else {
+                            uiState.doencasCronicas.joinToString(", ")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = UpcaMuted
+                    )
+                    UpcaSecondaryButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentColor = UpcaBlue,
+                        borderColor = UpcaBlue.copy(alpha = 0.35f),
+                        enabled = !uiState.isSaving && !uiState.isUpdatingSecurity,
+                        onClick = onGerirDoencas
+                    ) {
+                        Text(
+                            if (uiState.doencasCronicas.isEmpty()) "Indicar doenças crónicas"
+                            else "Alterar doenças crónicas",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (uiState.doencasCronicas.isNotEmpty() && onAbrirCronicas != null) {
+                        TextButton(
+                            enabled = !uiState.isSaving && !uiState.isUpdatingSecurity,
+                            onClick = onAbrirCronicas,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "Abrir acompanhamento diário",
+                                color = UpcaBlue,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
             }
         }
 
