@@ -83,7 +83,11 @@ class ExameRepository @Inject constructor(
     }.flowOn(Dispatchers.IO)
 
     // RF21 – edita um exame; os avisos já enviados são repostos porque a data ou as antecedências podem ter mudado
-    fun updateExame(id: String, exame: Exame): Flow<ResultWrapper<String>> = flow {
+    fun updateExame(
+        id: String,
+        exame: Exame,
+        preparacaoAlterada: Boolean = true
+    ): Flow<ResultWrapper<String>> = flow {
         try {
             emit(ResultWrapper.Loading())
             val uid = auth.currentUser?.uid
@@ -91,19 +95,22 @@ class ExameRepository @Inject constructor(
                 emit(ResultWrapper.Error("Sessão não iniciada"))
                 return@flow
             }
-            exames(uid).document(id).update(
-                mapOf(
-                    "nome" to exame.nome,
-                    "dataHora" to exame.dataHora,
-                    "local" to exame.local,
-                    "preparacao" to exame.preparacao,
-                    "preparacaoSimplificada" to FieldValue.delete(),
-                    "lembrete" to exame.lembrete,
-                    "lembretesMinutos" to exame.lembretesMinutos,
-                    "lembretesEnviados" to emptyList<Long>(),
-                    "lembreteEnviadoEm" to FieldValue.delete()
-                )
-            ).await()
+            val atualizacoes = mutableMapOf<String, Any?>(
+                "nome" to exame.nome,
+                "dataHora" to exame.dataHora,
+                "local" to exame.local,
+                "preparacao" to exame.preparacao,
+                "origemPreparacao" to exame.origemPreparacao,
+                "lembrete" to exame.lembrete,
+                "lembretesMinutos" to exame.lembretesMinutos,
+                "lembretesEnviados" to emptyList<Long>(),
+                "lembreteEnviadoEm" to FieldValue.delete()
+            )
+            if (preparacaoAlterada) {
+                atualizacoes["preparacaoSimplificada"] = FieldValue.delete()
+                atualizacoes["passosPreparacaoConcluidos"] = emptyList<Int>()
+            }
+            exames(uid).document(id).update(atualizacoes).await()
             auditar(uid, "editar exame", id)
             emit(ResultWrapper.Success(id))
         } catch (e: Exception) {
@@ -140,6 +147,54 @@ class ExameRepository @Inject constructor(
             emit(ResultWrapper.Success(simplificada))
         } catch (e: Exception) {
             emit(ResultWrapper.Error(e.localizedMessage ?: "Não foi possível guardar a versão simplificada"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun atualizarPreparacao(
+        id: String,
+        preparacao: String,
+        origem: String
+    ): Flow<ResultWrapper<Unit>> = flow {
+        try {
+            emit(ResultWrapper.Loading())
+            val uid = auth.currentUser?.uid
+            if (uid == null) {
+                emit(ResultWrapper.Error("Sessão não iniciada"))
+                return@flow
+            }
+            exames(uid).document(id).update(
+                mapOf(
+                    "preparacao" to preparacao,
+                    "origemPreparacao" to origem,
+                    "preparacaoSimplificada" to FieldValue.delete(),
+                    "passosPreparacaoConcluidos" to emptyList<Int>()
+                )
+            ).await()
+            auditar(uid, "atualizar preparacao exame", id)
+            emit(ResultWrapper.Success(Unit))
+        } catch (e: Exception) {
+            emit(ResultWrapper.Error(e.localizedMessage ?: "Não foi possível guardar a preparação"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun atualizarPassosConcluidos(
+        id: String,
+        passos: List<Int>
+    ): Flow<ResultWrapper<Unit>> = flow {
+        try {
+            emit(ResultWrapper.Loading())
+            val uid = auth.currentUser?.uid
+            if (uid == null) {
+                emit(ResultWrapper.Error("Sessão não iniciada"))
+                return@flow
+            }
+            exames(uid).document(id).update(
+                "passosPreparacaoConcluidos",
+                passos.filter { it >= 0 }.distinct().sorted()
+            ).await()
+            emit(ResultWrapper.Success(Unit))
+        } catch (e: Exception) {
+            emit(ResultWrapper.Error(e.localizedMessage ?: "Não foi possível atualizar os cuidados concluídos"))
         }
     }.flowOn(Dispatchers.IO)
 }

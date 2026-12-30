@@ -20,12 +20,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import pt.upcacare.app.models.Exame
+import pt.upcacare.app.models.ORIGEM_PREPARACAO_CATALOGO
+import pt.upcacare.app.models.ORIGEM_PREPARACAO_DOCUMENTO
+import pt.upcacare.app.models.ORIGEM_PREPARACAO_MANUAL
 import pt.upcacare.app.repositories.ExameRepository
 import pt.upcacare.app.repositories.LembretesExames
 import pt.upcacare.app.repositories.MedicamentosRepository
 import pt.upcacare.app.repositories.ResultWrapper
 import pt.upcacare.app.ui.cofre.CofreLocal
 import pt.upcacare.app.ui.cofre.LimiteCofreException
+import pt.upcacare.app.ui.exames.encontrarExameCatalogo
 import pt.upcacare.app.ui.medicamentos.inicioDoDiaLocal
 import pt.upcacare.app.ui.stock.ReceitasRepository
 import pt.upcacare.app.ui.stock.lerDataReceita
@@ -67,6 +71,7 @@ data class ExameExtraidoEditavel(
     val local: String,
     val preparacao: String,
     val preparacaoSimplificada: String,
+    val origemPreparacao: String? = null,
     val guardado: Boolean = false
 )
 
@@ -227,9 +232,16 @@ internal class DigitalizarDocumentoViewModel @Inject constructor(
                     val data = (item["data"] as? String)?.trim().orEmpty()
                     val hora = (item["hora"] as? String)?.trim().orEmpty()
                     val local = (item["local"] as? String)?.trim().orEmpty()
-                    val preparacao = (item["preparacao"] as? String)?.trim().orEmpty()
+                    val preparacaoDoc = (item["preparacao"] as? String)?.trim().orEmpty()
                     val preparacaoSimplificada =
                         (item["preparacaoSimplificada"] as? String)?.trim().orEmpty()
+                    val catalogo = if (preparacaoDoc.isEmpty()) encontrarExameCatalogo(nome) else null
+                    val preparacaoFinal = preparacaoDoc.ifEmpty { catalogo?.preparacao.orEmpty() }
+                    val origemPrep = when {
+                        preparacaoDoc.isNotEmpty() -> ORIGEM_PREPARACAO_DOCUMENTO
+                        catalogo != null -> ORIGEM_PREPARACAO_CATALOGO
+                        else -> null
+                    }
 
                     ExameExtraidoEditavel(
                         idLocal = UUID.randomUUID().toString(),
@@ -238,8 +250,9 @@ internal class DigitalizarDocumentoViewModel @Inject constructor(
                         dataTexto = data,
                         horaTexto = hora,
                         local = local,
-                        preparacao = preparacao,
+                        preparacao = preparacaoFinal,
                         preparacaoSimplificada = preparacaoSimplificada,
+                        origemPreparacao = origemPrep,
                         guardado = false
                     )
                 }
@@ -452,14 +465,26 @@ internal class DigitalizarDocumentoViewModel @Inject constructor(
                     val dataMillis = combinarDataDdMmYyyyEHoraLocalMillis(exame.dataTexto, exame.horaTexto)
                         ?: throw IllegalStateException("Data ou hora do exame inválida.")
                     val isFuturo = dataMillis > System.currentTimeMillis()
-                    val lembretes = if (isFuturo) listOf(1440L) else emptyList()
+                    val prepLimpa = exame.preparacao.trim()
+                    val origemPrep = if (prepLimpa.isEmpty()) {
+                        null
+                    } else {
+                        exame.origemPreparacao ?: ORIGEM_PREPARACAO_MANUAL
+                    }
+                    val catalogoMatch = encontrarExameCatalogo(exame.nome)
+                    val lembretes = if (isFuturo) {
+                        catalogoMatch?.lembretesSugeridosMinutos ?: listOf(1440L)
+                    } else {
+                        emptyList()
+                    }
 
                     val novoExame = Exame(
                         nome = exame.nome.trim(),
                         dataHora = Timestamp(Date(dataMillis)),
                         local = exame.local.trim(),
-                        preparacao = exame.preparacao.trim(),
+                        preparacao = prepLimpa,
                         preparacaoSimplificada = exame.preparacaoSimplificada.trim().ifBlank { null },
+                        origemPreparacao = origemPrep,
                         lembrete = isFuturo,
                         lembretesMinutos = lembretes
                     )
