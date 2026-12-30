@@ -57,6 +57,8 @@ import pt.upcacare.app.ui.components.UpcaControlShape
 import pt.upcacare.app.ui.components.UpcaIconBadge
 import pt.upcacare.app.ui.components.UpcaPrimaryButton
 import pt.upcacare.app.ui.components.UpcaStatusBadge
+import pt.upcacare.app.ui.cronic.CartaoRegistoMedicaoCronica
+import pt.upcacare.app.ui.sinais.TipoSinalVital
 import pt.upcacare.app.ui.stock.AlertasStockEReceitas
 import pt.upcacare.app.ui.theme.UpcaBackground
 import pt.upcacare.app.ui.theme.UpcaBlue
@@ -91,7 +93,9 @@ fun HomeView(
     onPerfil: () -> Unit = {},
     onStock: () -> Unit = {},
     onReceitas: () -> Unit = {},
-    onSaude: () -> Unit = {}
+    onSaude: () -> Unit = {},
+    onCronicas: () -> Unit = {},
+    onRegistarMedicao: (TipoSinalVital) -> Unit = {}
 ) {
     val viewModel: HomeViewModel = hiltViewModel()
     val estado by viewModel.estado.collectAsState()
@@ -242,6 +246,42 @@ fun HomeView(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // --- Acompanhamento diário (doenças crónicas indicadas no perfil) ---
+        if (estado.medicoesCronicasHoje.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "Acompanhamento diário",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = UpcaTitle
+                        )
+                        Text(
+                            estado.doencasCronicas.joinToString(", "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = UpcaMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    TextButton(onClick = onCronicas) {
+                        Text("Gerir", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = UpcaBlue)
+                    }
+                }
+                estado.medicoesCronicasHoje.forEach { medicao ->
+                    CartaoRegistoMedicaoCronica(
+                        tipo = medicao.tipo,
+                        ultimaHoje = medicao.ultimoRegistoHoje,
+                        onClick = { onRegistarMedicao(medicao.tipo) }
+                    )
                 }
             }
         }

@@ -26,6 +26,13 @@ import pt.upcacare.app.repositories.NotificacoesRepository
 import pt.upcacare.app.repositories.RegistoTomaPendente
 import pt.upcacare.app.repositories.TomaAcoes
 import pt.upcacare.app.ui.calendario.chaveDoDia
+import pt.upcacare.app.ui.cronic.DoencasCronicasRepository
+import pt.upcacare.app.ui.cronic.feitaHoje
+import pt.upcacare.app.ui.cronic.medicoesParaDoencas
+import pt.upcacare.app.ui.cronic.nomesDoencasCronicas
+import pt.upcacare.app.ui.sinais.RegistoSinalVital
+import pt.upcacare.app.ui.sinais.SinaisVitaisRepository
+import pt.upcacare.app.ui.sinais.TipoSinalVital
 import java.util.Date
 import javax.inject.Inject
 
@@ -38,11 +45,18 @@ data class TomaDeHoje(
     val adiada: Boolean = false
 )
 
+data class MedicaoCronicaDeHoje(
+    val tipo: TipoSinalVital,
+    val ultimoRegistoHoje: RegistoSinalVital? = null
+)
+
 data class HomeState(
     val nome: String? = null,
     val tomasHoje: List<TomaDeHoje> = emptyList(),
     val proximosExames: List<Exame> = emptyList(),
     val alertasPorLer: Int = 0,
+    val doencasCronicas: List<String> = emptyList(),
+    val medicoesCronicasHoje: List<MedicaoCronicaDeHoje> = emptyList(),
     val aCarregar: Boolean = true,
     val erro: String? = null
 ) {
@@ -54,6 +68,8 @@ class HomeViewModel @Inject constructor(
     medicamentosRepository: MedicamentosRepository,
     exameRepository: ExameRepository,
     notificacoesRepository: NotificacoesRepository,
+    doencasCronicasRepository: DoencasCronicasRepository,
+    sinaisVitaisRepository: SinaisVitaisRepository,
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth,
     @param:ApplicationContext private val context: Context
@@ -64,7 +80,7 @@ class HomeViewModel @Inject constructor(
         if (uid == null) {
             MutableStateFlow(HomeState(aCarregar = false))
         } else {
-            combine(
+            val baseFlow = combine(
                 medicamentosRepository.observar(uid),
                 exameRepository.observarExames(uid),
                 notificacoesRepository.observar(uid),
@@ -86,6 +102,23 @@ class HomeViewModel @Inject constructor(
                         .take(3),
                     alertasPorLer = alertas.alertas.count { !it.lida },
                     aCarregar = false
+                )
+            }
+            combine(
+                baseFlow,
+                doencasCronicasRepository.observar(uid).catch { emit(emptyList()) },
+                sinaisVitaisRepository.observar(uid).catch { emit(emptyList()) }
+            ) { base, doencasIds, sinais ->
+                val agora = System.currentTimeMillis()
+                val medicoesHoje = medicoesParaDoencas(doencasIds).map { tipo ->
+                    val ultimoHoje = sinais
+                        .filter { it.tipo == tipo && feitaHoje(it, agora) }
+                        .maxByOrNull { it.dataHora }
+                    MedicaoCronicaDeHoje(tipo = tipo, ultimoRegistoHoje = ultimoHoje)
+                }
+                base.copy(
+                    doencasCronicas = nomesDoencasCronicas(doencasIds),
+                    medicoesCronicasHoje = medicoesHoje
                 )
             }.catch {
                 emit(HomeState(aCarregar = false, erro = "Não foi possível carregar os dados."))
