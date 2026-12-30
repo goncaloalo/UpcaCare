@@ -45,6 +45,13 @@ internal val ferramentas = listOf(
     Ferramenta("adesao", "Estatísticas de adesão", "Acompanhamento") { _ -> pt.upcacare.app.ui.estatisticas.EstatisticasView() },
     Ferramenta("historico", "Histórico", "Acompanhamento") { _ -> pt.upcacare.app.ui.historico.HistoricoView() },
     Ferramenta("sinais", "Sinais vitais", "Acompanhamento") { _ -> pt.upcacare.app.ui.sinais.SinaisVitaisView() },
+    Ferramenta("cronicas", "Doenças crónicas", "Acompanhamento") { navegar ->
+        pt.upcacare.app.ui.cronic.CronicasView(
+            onAbrirDoencas = { navegar("mais/cronicas/doencas") },
+            onAbrirMedicao = { tipo -> navegar("mais/cronicas/medicao/${tipo.chave}") },
+            onVerSinaisVitais = { navegar("mais/sinais") }
+        )
+    },
     Ferramenta("relatorio", "Relatório em PDF", "Acompanhamento") { _ -> pt.upcacare.app.ui.relatorio.RelatorioView() },
     Ferramenta("saude", "Passos e atividade", "Acompanhamento") { _ -> SaudeView() },
     Ferramenta("cartao", "Cartão de emergência", "Dados pessoais") { _ -> pt.upcacare.app.ui.emergencia.EmergenciaView() },

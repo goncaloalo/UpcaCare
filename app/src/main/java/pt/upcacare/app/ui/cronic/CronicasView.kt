@@ -1,32 +1,47 @@
 package pt.upcacare.app.ui.cronic
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -36,71 +51,99 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import com.google.firebase.Timestamp
-import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import pt.upcacare.app.ui.components.*
 import pt.upcacare.app.ui.components.UpcaCard
+import pt.upcacare.app.ui.components.UpcaControlShape
 import pt.upcacare.app.ui.components.UpcaIconBadge
 import pt.upcacare.app.ui.components.UpcaPrimaryButton
 import pt.upcacare.app.ui.components.UpcaSecondaryButton
-import pt.upcacare.app.ui.theme.*
+import pt.upcacare.app.ui.components.UpcaSectionLabel
+import pt.upcacare.app.ui.components.UpcaSegmentedTabs
+import pt.upcacare.app.ui.components.UpcaStatusBadge
+import pt.upcacare.app.ui.components.upcaTextFieldColors
+import pt.upcacare.app.ui.sinais.MOMENTOS_GLICEMIA
+import pt.upcacare.app.ui.sinais.NivelSinal
+import pt.upcacare.app.ui.sinais.RegistoSinalVital
+import pt.upcacare.app.ui.sinais.TipoSinalVital
+import pt.upcacare.app.ui.sinais.classificarSinal
+import pt.upcacare.app.ui.sinais.formatarValorSinal
 import pt.upcacare.app.ui.theme.UpcaBackground
-import pt.upcacare.app.ui.theme.UpcaCareTheme
 import pt.upcacare.app.ui.theme.UpcaBlue
 import pt.upcacare.app.ui.theme.UpcaBlueSoft
 import pt.upcacare.app.ui.theme.UpcaBorder
+import pt.upcacare.app.ui.theme.UpcaCareTheme
 import pt.upcacare.app.ui.theme.UpcaError
+import pt.upcacare.app.ui.theme.UpcaErrorSoft
+import pt.upcacare.app.ui.theme.UpcaLabel
 import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSuccess
+import pt.upcacare.app.ui.theme.UpcaSuccessSoft
 import pt.upcacare.app.ui.theme.UpcaSurface
 import pt.upcacare.app.ui.theme.UpcaTitle
 import pt.upcacare.app.ui.theme.UpcaWarning
 import pt.upcacare.app.ui.theme.UpcaWarningSoft
 
-private const val LISTA = ""
-private const val DOENCAS = "doencas"
-
-// Única entrada: alterna entre a lista, a escolha das doenças e o registo
 @Composable
-fun CronicasView() {
+fun CronicasView(
+    onAbrirDoencas: () -> Unit = {},
+    onAbrirMedicao: (TipoSinalVital) -> Unit = {},
+    onVerSinaisVitais: () -> Unit = {}
+) {
     val viewModel: CronicasViewModel = hiltViewModel()
-    var ecra by rememberSaveable { mutableStateOf(LISTA) }
-    val navegar = { destino: String -> viewModel.limparAvisos(); ecra = destino }
-
     val estado by viewModel.estado.collectAsState()
-    if (ecra == LISTA) {
-        ListaRegistos(estado, navegar)
-        return
-    }
-    BackHandler { navegar(LISTA) }
-    Column(Modifier.fillMaxSize().background(UpcaBackground)) {
-        TextButton(onClick = { navegar(LISTA) }, modifier = Modifier.padding(start = 8.dp)) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = UpcaMuted)
-            Spacer(Modifier.width(6.dp))
-            Text("Voltar", color = UpcaMuted)
+    ListaRegistos(
+        estado = estado,
+        onAbrirDoencas = {
+            viewModel.limparAvisos()
+            onAbrirDoencas()
+        },
+        onAbrirMedicao = { tipo ->
+            viewModel.limparAvisos()
+            onAbrirMedicao(tipo)
+        },
+        onVerSinaisVitais = onVerSinaisVitais
+    )
+}
+
+@Composable
+fun MinhasDoencasScreen(
+    onGuardado: () -> Unit = {}
+) {
+    val viewModel: CronicasViewModel = hiltViewModel()
+    val estado by viewModel.estado.collectAsState()
+    MinhasDoencasView(
+        estado = estado,
+        onGuardar = { selecionadas ->
+            viewModel.guardarDoencas(selecionadas, onGuardado)
         }
-        Box(Modifier.weight(1f)) {
-            val tipo = TipoMedicao.deId(ecra)
-            if (tipo != null) {
-                RegistoMedicaoView(
-                    tipo, estado,
-                    onLimparAvisos = viewModel::limparAvisos,
-                    onAdicionar = viewModel::adicionar,
-                    onRemover = viewModel::remover
-                )
-            } else {
-                MinhasDoencasView(estado) { viewModel.guardarDoencas(it) { ecra = LISTA } }
-            }
-        }
-    }
+    )
+}
+
+@Composable
+fun RegistoMedicaoScreen(
+    tipo: TipoSinalVital
+) {
+    val viewModel: CronicasViewModel = hiltViewModel()
+    val estado by viewModel.estado.collectAsState()
+    RegistoMedicaoView(
+        tipo = tipo,
+        estado = estado,
+        onLimparAvisos = viewModel::limparAvisos,
+        onAdicionar = viewModel::adicionar,
+        onRemover = viewModel::remover
+    )
 }
 
 // Página principal: só mostra os registos das doenças indicadas no perfil
 @Composable
-private fun ListaRegistos(estado: CronicasEstado, navegar: (String) -> Unit) {
-
+private fun ListaRegistos(
+    estado: CronicasEstado,
+    onAbrirDoencas: () -> Unit,
+    onAbrirMedicao: (TipoSinalVital) -> Unit,
+    onVerSinaisVitais: () -> Unit
+) {
     Column(
         Modifier
             .fillMaxSize()
@@ -117,84 +160,106 @@ private fun ListaRegistos(estado: CronicasEstado, navegar: (String) -> Unit) {
             Text(it, color = UpcaError, style = MaterialTheme.typography.bodySmall)
             return@Column
         }
-        val tipos = medicoesPara(estado.doencas)
+        estado.mensagem?.let {
+            Text(
+                it,
+                color = UpcaSuccess,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium
+            )
+        }
+        val tipos = medicoesParaDoencas(estado.doencas)
         if (tipos.isEmpty()) {
             UpcaCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Sem doenças no perfil", style = MaterialTheme.typography.titleMedium, color = UpcaTitle)
                     Text(
-                        "Indique as suas doenças crónicas para ver os registos que pode fazer.",
+                        "Sem doenças crónicas no perfil",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = UpcaTitle
+                    )
+                    Text(
+                        "Indique as suas doenças crónicas para acompanhar diariamente os registos relevantes, sincronizados com Sinais vitais, Relatório PDF e Assistente.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = UpcaMuted
                     )
-                    UpcaPrimaryButton(onClick = { navegar(DOENCAS) }, modifier = Modifier.fillMaxWidth()) {
+                    UpcaPrimaryButton(onClick = onAbrirDoencas, modifier = Modifier.fillMaxWidth()) {
                         Text("Indicar as minhas doenças", fontWeight = FontWeight.Medium)
                     }
                 }
             }
         } else {
             Text(
-                DoencaCronica.entries.filter { it.id in estado.doencas }.joinToString(", ") { it.nome },
+                nomesDoencasCronicas(estado.doencas).joinToString(", "),
                 style = MaterialTheme.typography.bodyMedium,
                 color = UpcaMuted
             )
             tipos.forEach { tipo ->
-                CartaoRegisto(tipo, estado.medicoes) { navegar(tipo.id) }
+                CartaoRegisto(tipo, estado.registos) { onAbrirMedicao(tipo) }
             }
             UpcaSecondaryButton(
-                onClick = { navegar(DOENCAS) },
+                onClick = onAbrirDoencas,
                 modifier = Modifier.fillMaxWidth(),
                 contentColor = UpcaBlue
             ) { Text("Alterar as minhas doenças", fontWeight = FontWeight.Medium) }
+            TextButton(
+                onClick = onVerSinaisVitais,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                Text("Ver gráficos e médias em Sinais vitais", color = UpcaBlue, fontWeight = FontWeight.Medium)
+            }
         }
     }
 }
 
-private val PT = Locale.forLanguageTag("pt-PT")
-
-private fun dataHoraTexto(medicao: Medicao): String =
-    medicao.dataHora?.toDate()?.let { SimpleDateFormat("dd/MM/yyyy 'às' HH:mm", PT).format(it) } ?: ""
-
-private fun valorTexto(tipo: TipoMedicao, m: Medicao): String {
-    val formato = NumberFormat.getNumberInstance(PT).apply { maximumFractionDigits = 1 }
-    val numero = formato.format(m.valor) + (m.valor2?.let { "/" + formato.format(it) } ?: "")
-    return "$numero ${tipo.unidade}"
-}
-
-private fun feitaHoje(m: Medicao?): Boolean {
-    val dia = SimpleDateFormat("yyyyMMdd", PT)
-    return m?.dataHora?.toDate()?.let { dia.format(it) == dia.format(Date()) } == true
-}
-
-// Cartão de um registo: fica amarelo enquanto não houver medição hoje
+// Cartão de um registo: fica em destaque âmbar enquanto não houver medição hoje
 @Composable
-private fun CartaoRegisto(tipo: TipoMedicao, medicoes: List<Medicao>, onClick: () -> Unit) {
-    val ultima = medicoes.firstOrNull { it.tipo == tipo.id }
+private fun CartaoRegisto(
+    tipo: TipoSinalVital,
+    registos: List<RegistoSinalVital>,
+    onClick: () -> Unit
+) {
+    val ultima = remember(registos, tipo) {
+        registos.filter { it.tipo == tipo }.maxByOrNull { it.dataHora }
+    }
     val emFalta = !feitaHoje(ultima)
+    val nivel = if (!emFalta) ultima?.let(::classificarSinal) else null
+
     UpcaCard(
         modifier = Modifier.fillMaxWidth(),
-        containerColor = if (emFalta) UpcaWarningSoft.copy(alpha = 0.4f) else UpcaSurface,
-        borderColor = if (emFalta) UpcaWarning.copy(alpha = 0.3f) else UpcaBorder
+        containerColor = if (emFalta) UpcaWarningSoft.copy(alpha = 0.45f) else UpcaSurface,
+        borderColor = if (emFalta) UpcaWarning.copy(alpha = 0.35f) else UpcaBorder
     ) {
         Row(
-            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp),
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             UpcaIconBadge(
-                icon = if (tipo == TipoMedicao.TENSAO || tipo == TipoMedicao.FREQUENCIA) Icons.Filled.Favorite
-                else Icons.Filled.Info,
+                icon = if (tipo == TipoSinalVital.TENSAO_ARTERIAL || tipo == TipoSinalVital.FREQUENCIA_CARDIACA) {
+                    Icons.Filled.Favorite
+                } else {
+                    Icons.Filled.Info
+                },
                 tint = if (emFalta) UpcaWarning else UpcaBlue,
                 containerColor = if (emFalta) UpcaWarningSoft else UpcaBlueSoft
             )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(tipo.titulo, style = MaterialTheme.typography.titleMedium, color = UpcaTitle)
-                Text(
-                    if (emFalta) "Ainda sem registo de hoje."
-                    else "Hoje: ${valorTexto(tipo, ultima!!)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = UpcaMuted
-                )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(tipo.rotulo, style = MaterialTheme.typography.titleMedium, color = UpcaTitle)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        if (emFalta || ultima == null) "Ainda sem registo de hoje."
+                        else "Hoje: ${formatarValorSinal(ultima)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = UpcaMuted
+                    )
+                    nivel?.let { BadgeNivelCronica(it) }
+                }
             }
             Text("REGISTAR", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = UpcaBlue)
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = UpcaMuted)
@@ -203,10 +268,26 @@ private fun CartaoRegisto(tipo: TipoMedicao, medicoes: List<Medicao>, onClick: (
 }
 
 @Composable
-private fun MinhasDoencasView(estado: CronicasEstado, onGuardar: (List<String>) -> Unit) {
-    // null enquanto o utilizador não mexer: mostra o que está no perfil
-    var alteradas by remember { mutableStateOf<Set<String>?>(null) }
-    val selecionadas = alteradas ?: estado.doencas.toSet()
+private fun BadgeNivelCronica(nivel: NivelSinal) {
+    val (corTexto, corFundo) = when (nivel) {
+        NivelSinal.NORMAL -> UpcaSuccess to UpcaSuccessSoft
+        NivelSinal.ATENCAO -> UpcaWarning to UpcaWarningSoft
+        NivelSinal.ELEVADO -> UpcaError to UpcaErrorSoft
+        NivelSinal.BAIXO -> UpcaBlue to UpcaBlueSoft
+    }
+    UpcaStatusBadge(text = nivel.rotulo, textColor = corTexto, containerColor = corFundo)
+}
+
+@Composable
+private fun MinhasDoencasView(
+    estado: CronicasEstado,
+    onGuardar: (List<String>) -> Unit
+) {
+    // null enquanto o utilizador não mexer: mostra o que está no perfil (preserva ao rodar o ecrã)
+    var alteradas by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    val selecionadas = remember(alteradas, estado.doencas) {
+        (alteradas ?: estado.doencas).toSet()
+    }
 
     Column(
         Modifier
@@ -232,8 +313,9 @@ private fun MinhasDoencasView(estado: CronicasEstado, onGuardar: (List<String>) 
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .toggleable(value = marcada, role = Role.Checkbox) {
-                            alteradas = if (it) selecionadas + doenca.id else selecionadas - doenca.id
+                        .toggleable(value = marcada, role = Role.Checkbox) { ativo ->
+                            val novoConjunto = if (ativo) selecionadas + doenca.id else selecionadas - doenca.id
+                            alteradas = normalizarIdsDoencas(novoConjunto)
                         }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -242,7 +324,7 @@ private fun MinhasDoencasView(estado: CronicasEstado, onGuardar: (List<String>) 
                     Column(Modifier.weight(1f)) {
                         Text(doenca.nome, style = MaterialTheme.typography.bodyLarge, color = UpcaTitle)
                         Text(
-                            "Registos: " + doenca.medicoes.joinToString(", ") { it.titulo.lowercase() },
+                            "Registos: " + doenca.medicoes.joinToString(", ") { it.rotulo.lowercase() },
                             style = MaterialTheme.typography.bodySmall,
                             color = UpcaMuted
                         )
@@ -257,7 +339,7 @@ private fun MinhasDoencasView(estado: CronicasEstado, onGuardar: (List<String>) 
         }
         estado.erro?.let { Text(it, color = UpcaError, style = MaterialTheme.typography.bodySmall) }
         UpcaPrimaryButton(
-            onClick = { onGuardar(selecionadas.toList()) },
+            onClick = { onGuardar(normalizarIdsDoencas(selecionadas)) },
             // Se a leitura falhou, não deixa apagar o que está no perfil com uma lista vazia
             enabled = !estado.aGuardar && (estado.erro == null || alteradas != null),
             modifier = Modifier.fillMaxWidth()
@@ -267,13 +349,14 @@ private fun MinhasDoencasView(estado: CronicasEstado, onGuardar: (List<String>) 
 
 @Composable
 private fun RegistoMedicaoView(
-    tipo: TipoMedicao,
+    tipo: TipoSinalVital,
     estado: CronicasEstado,
     onLimparAvisos: () -> Unit,
-    onAdicionar: (Medicao, () -> Unit) -> Unit,
+    onAdicionar: (RegistoSinalVital, () -> Unit) -> Unit,
     onRemover: (String) -> Unit,
     separadorInicial: Int = 0
 ) {
+    val formatoDataHora = remember { SimpleDateFormat("dd/MM/yyyy 'às' HH:mm", Locale.forLanguageTag("pt-PT")) }
     var separador by rememberSaveable { mutableIntStateOf(separadorInicial) }
 
     // Os campos vivem aqui para não se perderem ao mudar de separador
@@ -283,7 +366,7 @@ private fun RegistoMedicaoView(
     var momento by rememberSaveable { mutableStateOf(MOMENTOS_GLICEMIA.first()) }
     var notas by rememberSaveable { mutableStateOf("") }
     var erroCampos by remember { mutableStateOf<String?>(null) }
-    var aEliminar by remember { mutableStateOf<Medicao?>(null) }
+    var aEliminar by remember { mutableStateOf<RegistoSinalVital?>(null) }
 
     Column(
         Modifier
@@ -298,7 +381,7 @@ private fun RegistoMedicaoView(
             CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally), color = UpcaBlue)
             return@Column
         }
-        if (tipo !in medicoesPara(estado.doencas)) {
+        if (tipo !in medicoesParaDoencas(estado.doencas)) {
             Text(
                 estado.erro ?: "Este registo não está associado às doenças do seu perfil.",
                 color = UpcaMuted
@@ -306,9 +389,9 @@ private fun RegistoMedicaoView(
             return@Column
         }
 
-        Text(tipo.titulo, style = MaterialTheme.typography.headlineSmall, color = UpcaTitle)
+        Text(tipo.rotulo, style = MaterialTheme.typography.headlineSmall, color = UpcaTitle)
         Text(
-            "A data e hora são guardadas automaticamente.",
+            "A data e hora são guardadas automaticamente e sincronizadas com Sinais vitais.",
             style = MaterialTheme.typography.bodySmall,
             color = UpcaMuted
         )
@@ -324,19 +407,26 @@ private fun RegistoMedicaoView(
 
         if (separador == 0) {
             val alterar = { erroCampos = null; onLimparAvisos() }
-            CampoNumero(tipo.campo, valor, tipo.exemplo, tipo.unidade, tipo.decimal) { valor = it; alterar() }
-            if (tipo == TipoMedicao.TENSAO) {
+            CampoNumero(
+                rotulo = campoPrincipalDe(tipo),
+                valor = valor,
+                exemplo = exemploDe(tipo),
+                unidade = tipo.unidade,
+                decimal = aceitaDecimal(tipo)
+            ) { valor = it; alterar() }
+
+            if (tipo == TipoSinalVital.TENSAO_ARTERIAL) {
                 CampoNumero("Diastólica (mínima)", valor2, "80", tipo.unidade) { valor2 = it; alterar() }
                 CampoNumero("Pulsação (opcional)", pulsacao, "72", "bpm") { pulsacao = it; alterar() }
             }
-            if (tipo == TipoMedicao.GLICEMIA) {
+            if (tipo == TipoSinalVital.GLICEMIA) {
                 EscolhaMomento(momento) { momento = it }
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 UpcaSectionLabel("Notas (opcional)")
                 OutlinedTextField(
                     value = notas,
-                    onValueChange = { notas = it.take(300) },
+                    onValueChange = { notas = it.take(200) },
                     minLines = 2,
                     shape = UpcaControlShape,
                     colors = upcaTextFieldColors(),
@@ -360,18 +450,18 @@ private fun RegistoMedicaoView(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !estado.aGuardar,
                 onClick = {
-                    erroCampos = erroDeValores(tipo, valor, valor2, pulsacao)
+                    erroCampos = erroDeValoresMedicao(tipo, valor, valor2, pulsacao)
                     if (erroCampos == null) {
-                        val tensao = tipo == TipoMedicao.TENSAO
+                        val tensao = tipo == TipoSinalVital.TENSAO_ARTERIAL
                         onAdicionar(
-                            Medicao(
-                                tipo = tipo.id,
-                                valor = lerNumero(valor)!!,
-                                valor2 = if (tensao) lerNumero(valor2) else null,
-                                pulsacao = if (tensao) pulsacao.toIntOrNull() else null,
-                                momento = momento.takeIf { tipo == TipoMedicao.GLICEMIA },
-                                notas = notas.trim(),
-                                dataHora = Timestamp.now()
+                            RegistoSinalVital(
+                                tipo = tipo,
+                                valorPrincipal = lerNumero(valor)!!,
+                                valorSecundario = if (tensao) lerNumero(valor2) else null,
+                                pulso = if (tensao) pulsacao.trim().toIntOrNull() else null,
+                                dataHora = System.currentTimeMillis(),
+                                nota = notas.trim().take(200),
+                                momento = momento.takeIf { tipo == TipoSinalVital.GLICEMIA }
                             )
                         ) {
                             valor = ""; valor2 = ""; pulsacao = ""; notas = ""
@@ -381,29 +471,44 @@ private fun RegistoMedicaoView(
             ) { Text(if (estado.aGuardar) "A guardar…" else "Guardar medição", fontWeight = FontWeight.Medium) }
         } else {
             estado.erro?.let { Text(it, color = UpcaError, style = MaterialTheme.typography.bodySmall) }
-            val registos = estado.medicoes.filter { it.tipo == tipo.id }
+            val registos = remember(estado.registos, tipo) {
+                estado.registos.filter { it.tipo == tipo }.sortedByDescending { it.dataHora }
+            }
             if (registos.isEmpty()) {
                 Text("Ainda não há registos. Faça o primeiro em \"Novo registo\".", color = UpcaMuted)
             }
-            registos.forEach { m ->
+            registos.forEach { reg ->
+                val nivel = remember(reg) { classificarSinal(reg) }
                 UpcaCard(Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(valorTexto(tipo, m), style = MaterialTheme.typography.titleMedium, color = UpcaTitle)
+                    Row(
+                        Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    formatarValorSinal(reg),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = UpcaTitle
+                                )
+                                nivel?.let { BadgeNivelCronica(it) }
+                            }
                             Text(
                                 listOfNotNull(
-                                    dataHoraTexto(m),
-                                    m.momento,
-                                    m.pulsacao?.let { "$it bpm" }
+                                    formatoDataHora.format(Date(reg.dataHora)),
+                                    reg.momento?.takeIf { it.isNotBlank() }
                                 ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = UpcaMuted
                             )
-                            if (m.notas.isNotBlank()) {
-                                Text(m.notas, style = MaterialTheme.typography.bodySmall, color = UpcaLabel)
+                            if (reg.nota.isNotBlank()) {
+                                Text(reg.nota, style = MaterialTheme.typography.bodySmall, color = UpcaLabel)
                             }
                         }
-                        IconButton(onClick = { aEliminar = m }) {
+                        IconButton(onClick = { aEliminar = reg }) {
                             Icon(Icons.Filled.Delete, contentDescription = "Eliminar registo", tint = UpcaMuted)
                         }
                     }
@@ -412,17 +517,32 @@ private fun RegistoMedicaoView(
         }
     }
 
-    aEliminar?.let { m ->
+    aEliminar?.let { reg ->
         AlertDialog(
+            containerColor = UpcaSurface,
+            shape = RoundedCornerShape(20.dp),
             onDismissRequest = { aEliminar = null },
-            title = { Text("Eliminar registo?") },
-            text = { Text("${valorTexto(tipo, m)} de ${dataHoraTexto(m)}") },
-            confirmButton = {
-                TextButton(onClick = { m.id?.let(onRemover); aEliminar = null }) {
-                    Text("Eliminar", color = UpcaError)
-                }
+            title = { Text("Eliminar registo?", color = UpcaTitle) },
+            text = {
+                Text(
+                    "${formatarValorSinal(reg)} de ${formatoDataHora.format(Date(reg.dataHora))}",
+                    color = UpcaMuted
+                )
             },
-            dismissButton = { TextButton(onClick = { aEliminar = null }) { Text("Cancelar") } }
+            confirmButton = {
+                UpcaPrimaryButton(
+                    containerColor = UpcaError,
+                    onClick = {
+                        if (reg.id.isNotBlank()) onRemover(reg.id)
+                        aEliminar = null
+                    }
+                ) { Text("Eliminar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { aEliminar = null }) {
+                    Text("Cancelar", color = UpcaMuted)
+                }
+            }
         )
     }
 }
@@ -440,9 +560,7 @@ private fun CampoNumero(
         UpcaSectionLabel(rotulo)
         OutlinedTextField(
             value = valor,
-            onValueChange = { novo ->
-                onChange(novo.filter { it.isDigit() || decimal && (it == ',' || it == '.') }.take(6))
-            },
+            onValueChange = { novo -> onChange(filtrarEntradaNumerica(novo, decimal)) },
             placeholder = { Text(exemplo) },
             suffix = { Text(unidade, color = UpcaMuted) },
             singleLine = true,
@@ -466,9 +584,16 @@ private fun EscolhaMomento(momento: String, onEscolher: (String) -> Unit) {
                 Text(momento, Modifier.weight(1f))
                 Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
             }
-            DropdownMenu(expanded = aberto, onDismissRequest = { aberto = false }) {
+            DropdownMenu(
+                expanded = aberto,
+                onDismissRequest = { aberto = false },
+                containerColor = UpcaSurface
+            ) {
                 MOMENTOS_GLICEMIA.forEach { opcao ->
-                    DropdownMenuItem(text = { Text(opcao) }, onClick = { onEscolher(opcao); aberto = false })
+                    DropdownMenuItem(
+                        text = { Text(opcao, color = UpcaTitle) },
+                        onClick = { onEscolher(opcao); aberto = false }
+                    )
                 }
             }
         }
@@ -478,7 +603,7 @@ private fun EscolhaMomento(momento: String, onEscolher: (String) -> Unit) {
 @Preview(name = "Lista de registos", showBackground = true, heightDp = 700)
 @Composable
 private fun ListaRegistosPreview() {
-    UpcaCareTheme { ListaRegistos(estadoDeExemplo()) {} }
+    UpcaCareTheme { ListaRegistos(estadoDeExemplo(), {}, {}, {}) }
 }
 
 @Preview(name = "As minhas doenças", showBackground = true, heightDp = 800)
@@ -491,7 +616,7 @@ private fun MinhasDoencasPreview() {
 @Composable
 private fun NovoRegistoPreview() {
     UpcaCareTheme {
-        RegistoMedicaoView(TipoMedicao.GLICEMIA, estadoDeExemplo(), {}, { _, _ -> }, {})
+        RegistoMedicaoView(TipoSinalVital.GLICEMIA, estadoDeExemplo(), {}, { _, _ -> }, {})
     }
 }
 
@@ -499,6 +624,6 @@ private fun NovoRegistoPreview() {
 @Composable
 private fun HistoricoPreview() {
     UpcaCareTheme {
-        RegistoMedicaoView(TipoMedicao.GLICEMIA, estadoDeExemplo(), {}, { _, _ -> }, {}, separadorInicial = 1)
+        RegistoMedicaoView(TipoSinalVital.GLICEMIA, estadoDeExemplo(), {}, { _, _ -> }, {}, separadorInicial = 1)
     }
 }
