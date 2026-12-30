@@ -41,6 +41,7 @@ enum class AtalhoAssistente(val rotulo: String) {
     ESTATISTICAS("Ver estatísticas"),
     HISTORICO("Ver histórico"),
     SINAIS_VITAIS("Ver sinais vitais"),
+    DOENCAS_CRONICAS("Ver doenças crónicas"),
     RELATORIO("Abrir relatório PDF"),
     PASSOS("Ver passos e atividade"),
     CARTAO_EMERGENCIA("Cartão de emergência"),
@@ -60,6 +61,7 @@ data class DadosAssistente(
     val stock: List<StockMedicamento> = emptyList(),
     val receitas: List<ReceitaMedicamento> = emptyList(),
     val sinaisVitais: List<RegistoSinalVital> = emptyList(),
+    val doencasCronicas: List<String> = emptyList(),
     val aCarregar: Boolean = true,
     val erro: String? = null
 )
@@ -283,6 +285,22 @@ internal fun responderPergunta(
         return responderMedicamento(medEspecifico, tomasAtivas, dados.stock, dados.receitas, agora, fuso, ::diaRelativo)
     }
 
+    // Doenças crónicas
+    if (contemAlgum(texto, "doenca cronica", "doencas cronicas", "minhas doencas", "condicoes cronicas")) {
+        return if (dados.doencasCronicas.isEmpty()) {
+            RespostaAssistente(
+                "Ainda não indicou doenças crónicas no seu perfil. Pode configurá-las em Doenças crónicas ou no Perfil.",
+                AtalhoAssistente.DOENCAS_CRONICAS
+            )
+        } else {
+            RespostaAssistente(
+                "Doenças crónicas indicadas no perfil (${dados.doencasCronicas.size}):\n" +
+                    dados.doencasCronicas.joinToString("\n") { "• $it" },
+                AtalhoAssistente.DOENCAS_CRONICAS
+            )
+        }
+    }
+
     // Sinais vitais
     if (contemAlgum(texto, "sinais vitais", "sinal vital", "registos de saude")) {
         return responderResumoSinaisVitais(dados.sinaisVitais, agora, fuso, formatoDataHora)
@@ -298,6 +316,15 @@ internal fun responderPergunta(
     }
     if (contemAlgum(texto, "temperatura")) {
         return responderSinalVital(TipoSinalVital.TEMPERATURA, dados.sinaisVitais, agora, fuso, formatoDataHora)
+    }
+    if (contemAlgum(texto, "frequencia cardiaca", "batimentos", "bpm")) {
+        return responderSinalVital(TipoSinalVital.FREQUENCIA_CARDIACA, dados.sinaisVitais, agora, fuso, formatoDataHora)
+    }
+    if (contemAlgum(texto, "saturacao", "oxigenio", "spo2")) {
+        return responderSinalVital(TipoSinalVital.SATURACAO_OXIGENIO, dados.sinaisVitais, agora, fuso, formatoDataHora)
+    }
+    if (contemAlgum(texto, "debito expiratorio", "debito", "pef")) {
+        return responderSinalVital(TipoSinalVital.DEBITO_EXPIRATORIO, dados.sinaisVitais, agora, fuso, formatoDataHora)
     }
 
     // Tomas de hoje
@@ -540,6 +567,9 @@ internal fun construirContextoAssistente(
     val linhas = mutableListOf<String>()
     linhas += "Data e hora atual: ${formatoDataHora.format(Date(agora))}"
     dados.nome?.takeIf { it.isNotBlank() }?.let { linhas += "Utente: $it" }
+    if (dados.doencasCronicas.isNotEmpty()) {
+        linhas += "Doenças crónicas: ${dados.doencasCronicas.joinToString(", ")}"
+    }
 
     val ativos = dados.medicamentos.filter { it.ativo }
     if (ativos.isEmpty()) {
@@ -656,11 +686,12 @@ internal fun construirContextoAssistente(
             tiposPresentes.forEach { (tipo, doTipo) ->
                 val ultimo = doTipo.maxByOrNull { it.dataHora } ?: return@forEach
                 val nivel = classificarSinal(ultimo)?.rotulo?.let { ", $it" }.orEmpty()
+                val momento = ultimo.momento?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()
                 val dataUltimo = formatoDataHora.format(Date(ultimo.dataHora))
                 val media7d = calcularMediaSinais(
                     filtrarSinaisPorPeriodo(doTipo, tipo, PeriodoSinais.SETE_DIAS, agora, fuso)
                 )?.let { "; média 7d: ${formatarMediaSinal(tipo, it)}" }.orEmpty()
-                linhas += "- ${tipo.rotulo}: último ${formatarValorSinal(ultimo)} ($dataUltimo$nivel)$media7d"
+                linhas += "- ${tipo.rotulo}: último ${formatarValorSinal(ultimo)} ($dataUltimo$nivel$momento)$media7d"
             }
         }
     }
@@ -786,6 +817,9 @@ private fun responderResumoGeral(
     if (stockBaixo > 0) linhas += "• Stock baixo: $stockBaixo medicamento(s)"
     if (receitasAtencao > 0) linhas += "• Receitas a expirar/expiradas: $receitasAtencao"
     if (adesaoSemana != null) linhas += "• Adesão (7 dias): $adesaoSemana"
+    if (dados.doencasCronicas.isNotEmpty()) {
+        linhas += "• Doenças crónicas: ${dados.doencasCronicas.joinToString(", ")}"
+    }
     dados.sinaisVitais.maxByOrNull { it.dataHora }?.let { ultimo ->
         linhas += "• Último sinal vital: ${ultimo.tipo.rotulo} — ${formatarValorSinal(ultimo)}"
     }
@@ -808,8 +842,9 @@ private fun responderSinalVital(
         )
 
     val nivel = classificarSinal(ultimo)?.rotulo?.let { " ($it)" }.orEmpty()
+    val momentoTexto = ultimo.momento?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
     val partes = mutableListOf(
-        "${tipo.rotulo}: último registo ${formatarValorSinal(ultimo)}$nivel em ${formatoDataHora.format(Date(ultimo.dataHora))}."
+        "${tipo.rotulo}: último registo ${formatarValorSinal(ultimo)}$nivel$momentoTexto em ${formatoDataHora.format(Date(ultimo.dataHora))}."
     )
     val seteDias = filtrarSinaisPorPeriodo(doTipo, tipo, PeriodoSinais.SETE_DIAS, agora, fuso)
     calcularMediaSinais(seteDias)?.takeIf { it.contagem > 1 }?.let { media ->

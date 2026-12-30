@@ -340,6 +340,13 @@ internal fun gerarPdf(
         }
         y += alturaCartaoAdesao + 16
 
+        // 1b. Doenças crónicas registadas no perfil (quando indicadas)
+        val doencas = cabecalho.doencasCronicas.map(String::trim).filter(String::isNotEmpty)
+        if (doencas.isNotEmpty()) {
+            escreverSecao("Doenças crónicas (${doencas.size})", espacoMinimoConteudo = 24)
+            escreverTexto(doencas.joinToString(", "), corpo, espacoDepois = 12)
+        }
+
         // 2. Medicação ativa
         val medsAtivos = cabecalho.medicamentosAtivos
         escreverSecao("Medicação ativa (${medsAtivos.size})")
@@ -427,6 +434,7 @@ internal fun gerarPdf(
                 val nivel = classificarSinal(registo)?.rotulo
                 val detalhe = listOfNotNull(
                     nivel,
+                    sinal.momento?.takeIf { it.isNotBlank() },
                     sinal.nota.takeIf { it.isNotBlank() }
                 ).joinToString(" · ").ifBlank { "—" }
                 desenharLinhaTabela(

@@ -25,6 +25,8 @@ import kotlinx.coroutines.tasks.await
 import pt.upcacare.app.repositories.ExameRepository
 import pt.upcacare.app.repositories.MedicamentosRepository
 import pt.upcacare.app.repositories.NotificacoesRepository
+import pt.upcacare.app.ui.cronic.DoencasCronicasRepository
+import pt.upcacare.app.ui.cronic.nomesDoencasCronicas
 import pt.upcacare.app.ui.sinais.SinaisVitaisRepository
 import pt.upcacare.app.ui.stock.ReceitasRepository
 import pt.upcacare.app.ui.stock.StockRepository
@@ -49,6 +51,7 @@ class AssistenteViewModel @Inject constructor(
     stockRepository: StockRepository,
     receitasRepository: ReceitasRepository,
     sinaisVitaisRepository: SinaisVitaisRepository,
+    doencasCronicasRepository: DoencasCronicasRepository,
     private val acoesExecutor: AssistenteAcoesExecutor,
     db: FirebaseFirestore,
     @param:dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
@@ -77,9 +80,13 @@ class AssistenteViewModel @Inject constructor(
                     aCarregar = false
                 )
             },
-            sinaisVitaisRepository.observar(uid).catch { emit(emptyList()) }
-        ) { base, sinaisVitais ->
-            base.copy(sinaisVitais = sinaisVitais)
+            sinaisVitaisRepository.observar(uid).catch { emit(emptyList()) },
+            doencasCronicasRepository.observar(uid).catch { emit(emptyList()) }
+        ) { base, sinaisVitais, doencasIds ->
+            base.copy(
+                sinaisVitais = sinaisVitais,
+                doencasCronicas = nomesDoencasCronicas(doencasIds)
+            )
         }.catch {
             emit(DadosAssistente(aCarregar = false, erro = "Verifique a ligação e tente novamente."))
         }
@@ -187,11 +194,13 @@ class AssistenteViewModel @Inject constructor(
                     valorPrincipal = acao.valorPrincipal,
                     valorSecundario = acao.valorSecundario,
                     pulso = acao.pulso,
-                    nota = acao.nota
+                    nota = acao.nota,
+                    momento = acao.momento
                 )
                 val valorFmt = pt.upcacare.app.ui.sinais.formatarValorSinal(previa)
+                val momentoFmt = acao.momento?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
                 val notaFmt = acao.nota.takeIf { it.isNotBlank() }?.let { "\nNota: $it" }.orEmpty()
-                "Registar ${acao.tipo.rotulo}: $valorFmt$notaFmt"
+                "Registar ${acao.tipo.rotulo}: $valorFmt$momentoFmt$notaFmt"
             }
             is AcaoAssistente.DefinirTema -> "Alterar tema para ${acao.tema.rotulo}"
             is AcaoAssistente.DefinirEscalaTexto -> "Alterar tamanho do texto para ${acao.escala.rotulo}"
