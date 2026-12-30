@@ -61,6 +61,7 @@ const ATALHOS_ASSISTENTE = [
   "ESTATISTICAS",
   "HISTORICO",
   "SINAIS_VITAIS",
+  "DOENCAS_CRONICAS",
   "RELATORIO",
   "PASSOS",
   "CARTAO_EMERGENCIA",
@@ -86,7 +87,15 @@ const TIPOS_ACAO_ASSISTENTE = [
   "ABRIR_ECRA"
 ];
 
-const TIPOS_SINAL_VITAL = ["tensao_arterial", "glicemia", "peso", "temperatura"];
+const TIPOS_SINAL_VITAL = [
+  "tensao_arterial",
+  "glicemia",
+  "peso",
+  "temperatura",
+  "frequencia_cardiaca",
+  "saturacao",
+  "debito_expiratorio"
+];
 const TEMAS_APP = ["SISTEMA", "CLARO", "ESCURO"];
 const ESCALAS_TEXTO_APP = ["NORMAL", "GRANDE", "MUITO_GRANDE"];
 
@@ -104,6 +113,7 @@ const SCHEMA_ACAO_ASSISTENTE = {
     valorPrincipal: { type: ["number", "null"] },
     valorSecundario: { type: ["number", "null"] },
     pulso: { type: ["integer", "null"] },
+    momento: { type: ["string", "null"] },
     nota: { type: ["string", "null"] },
     nome: { type: ["string", "null"] },
     principioAtivo: { type: ["string", "null"] },
@@ -246,12 +256,14 @@ function sanitizarAcaoAssistente(raw) {
       const valorSecundario = sinalTipo === "tensao_arterial" ? numero(raw.valorSecundario) : null;
       if (sinalTipo === "tensao_arterial" && valorSecundario === null) return null;
       const pulso = sinalTipo === "tensao_arterial" ? inteiro(raw.pulso) : null;
+      const momento = sinalTipo === "glicemia" ? texto(raw.momento, 40) : null;
       return {
         tipo,
         sinalTipo,
         valorPrincipal,
         valorSecundario,
         pulso,
+        momento,
         nota: texto(raw.nota, 200)
       };
     }

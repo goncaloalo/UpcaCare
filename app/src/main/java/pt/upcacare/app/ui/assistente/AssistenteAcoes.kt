@@ -54,7 +54,8 @@ sealed interface AcaoAssistente {
         val valorPrincipal: Double,
         val valorSecundario: Double?,
         val pulso: Int?,
-        val nota: String
+        val nota: String,
+        val momento: String? = null
     ) : AcaoAssistente
 
     data class AdicionarMedicamento(
@@ -132,7 +133,12 @@ internal fun extrairAcoesAssistente(raw: Any?): List<AcaoAssistente> {
                 if (sinalTipo == TipoSinalVital.TENSAO_ARTERIAL && valorSecundario == null) return@mapNotNull null
                 val pulso = (mapa["pulso"] as? Number)?.toInt()
                 val nota = (mapa["nota"] as? String)?.trim().orEmpty().take(200)
-                AcaoAssistente.RegistarSinalVital(sinalTipo, valorPrincipal, valorSecundario, pulso, nota)
+                val momento = if (sinalTipo == TipoSinalVital.GLICEMIA) {
+                    (mapa["momento"] as? String)?.trim()?.take(40)?.takeIf { it.isNotEmpty() }
+                } else {
+                    null
+                }
+                AcaoAssistente.RegistarSinalVital(sinalTipo, valorPrincipal, valorSecundario, pulso, nota, momento)
             }
             "ADICIONAR_MEDICAMENTO" -> {
                 val nome = (mapa["nome"] as? String)?.trim()?.take(160)?.takeIf { it.isNotEmpty() }
@@ -352,7 +358,8 @@ class AssistenteAcoesExecutor @Inject constructor(
             valorSecundario = acao.valorSecundario,
             pulso = acao.pulso,
             dataHora = System.currentTimeMillis(),
-            nota = acao.nota
+            nota = acao.nota,
+            momento = acao.momento
         )
         validarRegistoSinal(registo)?.let { erroValidacao ->
             return ResultadoAcaoAssistente(false, erroValidacao)

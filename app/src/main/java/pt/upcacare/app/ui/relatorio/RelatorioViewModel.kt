@@ -26,6 +26,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import pt.upcacare.app.repositories.Medicamento
 import pt.upcacare.app.repositories.Toma
+import pt.upcacare.app.ui.cronic.nomesDoencasCronicas
 import pt.upcacare.app.ui.sinais.RegistoSinalVital
 import pt.upcacare.app.ui.sinais.SinaisVitaisRepository
 import pt.upcacare.app.ui.sinais.TipoSinalVital
@@ -185,12 +186,14 @@ class RelatorioViewModel @Inject constructor(
             user.collection("medicamentos").whereEqualTo("estado", "ativo").get().await().documents
         }
         val perfil = userDoc.await()
+        val doencasIds = (perfil.get("doencasCronicas") as? List<*>).orEmpty().filterIsInstance<String>()
         val medicamentosAtivos = medsDocs.await()
             .mapNotNull(::paraMedicamentoAtivo)
             .sortedBy { it.nome.lowercase() }
         DadosCabecalhoRelatorio(
             nomeUtente = perfil.getString("nome")?.takeIf { it.isNotBlank() },
             numeroUtente = perfil.getString("numeroUtente")?.takeIf { it.isNotBlank() },
+            doencasCronicas = nomesDoencasCronicas(doencasIds),
             medicamentosAtivos = medicamentosAtivos
         )
     }
@@ -285,10 +288,15 @@ class RelatorioViewModel @Inject constructor(
             .minByOrNull { it.prevista!! }
 
         val ultimoSinalVital = ultimoSinalDocs.await().firstOrNull()?.let(::paraSinalVital)
+        val perfilCuidador = userDoc.await()
+        val doencasCuidador = (perfilCuidador.get("doencasCronicas") as? List<*>)
+            .orEmpty()
+            .filterIsInstance<String>()
 
         gerarResumoCuidador(
             ResumoCuidadorDados(
-                nomeUtente = userDoc.await().getString("nome")?.takeIf { it.isNotBlank() },
+                nomeUtente = perfilCuidador.getString("nome")?.takeIf { it.isNotBlank() },
+                doencasCronicas = nomesDoencasCronicas(doencasCuidador),
                 medicamentosAtivos = medicamentosAtivos,
                 tomasHoje = tomasHoje,
                 proximaToma = proximaToma,
@@ -341,7 +349,8 @@ class RelatorioViewModel @Inject constructor(
                     valorSecundario = sinal.valorSecundario,
                     pulso = sinal.pulso,
                     nota = sinal.nota,
-                    data = sinal.dataHora
+                    data = sinal.dataHora,
+                    momento = sinal.momento
                 )
             }
             (linhasTomas + linhasExames + linhasSinais).sortedBy { it.data }
@@ -403,6 +412,11 @@ class RelatorioViewModel @Inject constructor(
         } else {
             null
         }
+        val momento = if (tipo == TipoSinalVital.GLICEMIA) {
+            doc.getString("momento")?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
         return RegistoSinalVital(
             id = doc.id,
             tipo = tipo,
@@ -410,7 +424,8 @@ class RelatorioViewModel @Inject constructor(
             valorSecundario = valorSecundario,
             pulso = pulso,
             dataHora = dataHora,
-            nota = doc.getString("nota").orEmpty()
+            nota = doc.getString("nota").orEmpty(),
+            momento = momento
         )
     }
 

@@ -91,13 +91,15 @@ internal sealed interface LinhaRelatorio {
         val valorSecundario: Double?,
         val pulso: Int?,
         val nota: String,
-        override val data: Long
+        override val data: Long,
+        val momento: String? = null
     ) : LinhaRelatorio
 }
 
 internal data class DadosCabecalhoRelatorio(
     val nomeUtente: String? = null,
     val numeroUtente: String? = null,
+    val doencasCronicas: List<String> = emptyList(),
     val medicamentosAtivos: List<Medicamento> = emptyList()
 )
 
@@ -146,6 +148,7 @@ internal fun formatarRegraDiasRelatorio(diasSemana: List<Int>, intervaloDias: In
 
 internal data class ResumoCuidadorDados(
     val nomeUtente: String? = null,
+    val doencasCronicas: List<String> = emptyList(),
     val medicamentosAtivos: List<Medicamento> = emptyList(),
     val tomasHoje: List<Toma> = emptyList(),
     val proximaToma: Toma? = null,
@@ -162,6 +165,9 @@ internal fun gerarResumoCuidador(dados: ResumoCuidadorDados): String {
     linhas += "UpcaCare · Resumo de hoje ($dataHoje)"
     dados.nomeUtente?.trim()?.takeIf { it.isNotEmpty() }?.let {
         linhas += "Utente: $it"
+    }
+    dados.doencasCronicas.map(String::trim).filter(String::isNotEmpty).takeIf { it.isNotEmpty() }?.let {
+        linhas += "Doenças crónicas: ${it.joinToString(", ")}"
     }
 
     val nomesPorId = dados.medicamentosAtivos.associate { it.id to it.nome }
