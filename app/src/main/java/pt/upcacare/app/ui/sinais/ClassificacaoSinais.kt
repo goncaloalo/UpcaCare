@@ -10,12 +10,26 @@ enum class TipoSinalVital(val chave: String, val rotulo: String, val unidade: St
     TENSAO_ARTERIAL("tensao", "Tensão arterial", "mmHg"),
     GLICEMIA("glicemia", "Glicemia", "mg/dL"),
     PESO("peso", "Peso", "kg"),
-    TEMPERATURA("temperatura", "Temperatura", "°C");
+    TEMPERATURA("temperatura", "Temperatura", "°C"),
+    FREQUENCIA_CARDIACA("frequencia", "Frequência cardíaca", "bpm"),
+    SATURACAO_OXIGENIO("saturacao", "Saturação de oxigénio", "%"),
+    DEBITO_EXPIRATORIO("debito", "Débito expiratório máximo", "L/min");
 
     companion object {
-        fun deChave(chave: String?): TipoSinalVital? = entries.firstOrNull { it.chave == chave }
+        fun deChave(chave: String?): TipoSinalVital? {
+            val normalizada = chave?.trim()?.lowercase(Locale.ROOT) ?: return null
+            return entries.firstOrNull { it.chave == normalizada } ?: when (normalizada) {
+                "tensao_arterial" -> TENSAO_ARTERIAL
+                "frequencia_cardiaca" -> FREQUENCIA_CARDIACA
+                "saturacao_oxigenio", "spo2" -> SATURACAO_OXIGENIO
+                "debito_expiratorio", "pef" -> DEBITO_EXPIRATORIO
+                else -> null
+            }
+        }
     }
 }
+
+val MOMENTOS_GLICEMIA = listOf("Em jejum", "Antes da refeição", "Depois da refeição", "Ao deitar")
 
 data class RegistoSinalVital(
     val id: String = "",
@@ -24,7 +38,8 @@ data class RegistoSinalVital(
     val valorSecundario: Double? = null,
     val pulso: Int? = null,
     val dataHora: Long = 0L,
-    val nota: String = ""
+    val nota: String = "",
+    val momento: String? = null
 )
 
 enum class NivelSinal(val rotulo: String) {
@@ -91,6 +106,27 @@ fun validarRegistoSinal(registo: RegistoSinalVital): String? {
                 null
             }
         }
+        TipoSinalVital.FREQUENCIA_CARDIACA -> {
+            if (registo.valorPrincipal !in 20.0..300.0) {
+                "A frequência cardíaca deve estar entre 20 e 300 bpm."
+            } else {
+                null
+            }
+        }
+        TipoSinalVital.SATURACAO_OXIGENIO -> {
+            if (registo.valorPrincipal !in 50.0..100.0) {
+                "A saturação de oxigénio deve estar entre 50% e 100%."
+            } else {
+                null
+            }
+        }
+        TipoSinalVital.DEBITO_EXPIRATORIO -> {
+            if (registo.valorPrincipal !in 30.0..900.0) {
+                "O débito expiratório deve estar entre 30 e 900 L/min."
+            } else {
+                null
+            }
+        }
     }
 }
 
@@ -119,7 +155,19 @@ fun classificarSinal(registo: RegistoSinalVital): NivelSinal? {
             registo.valorPrincipal in 37.5..<38.0 -> NivelSinal.ATENCAO
             else -> NivelSinal.NORMAL
         }
-        TipoSinalVital.PESO -> null
+        TipoSinalVital.FREQUENCIA_CARDIACA -> when {
+            registo.valorPrincipal < 50.0 -> NivelSinal.BAIXO
+            registo.valorPrincipal >= 110.0 -> NivelSinal.ELEVADO
+            registo.valorPrincipal in 100.0..<110.0 -> NivelSinal.ATENCAO
+            else -> NivelSinal.NORMAL
+        }
+        TipoSinalVital.SATURACAO_OXIGENIO -> when {
+            registo.valorPrincipal < 92.0 -> NivelSinal.BAIXO
+            registo.valorPrincipal < 95.0 -> NivelSinal.ATENCAO
+            else -> NivelSinal.NORMAL
+        }
+        TipoSinalVital.PESO,
+        TipoSinalVital.DEBITO_EXPIRATORIO -> null
     }
 }
 
@@ -161,7 +209,10 @@ fun formatarNumeroSinal(valor: Double, tipo: TipoSinalVital): String {
     val nf = NumberFormat.getNumberInstance(localePt).apply {
         isGroupingUsed = false
         when (tipo) {
-            TipoSinalVital.TENSAO_ARTERIAL -> {
+            TipoSinalVital.TENSAO_ARTERIAL,
+            TipoSinalVital.FREQUENCIA_CARDIACA,
+            TipoSinalVital.SATURACAO_OXIGENIO,
+            TipoSinalVital.DEBITO_EXPIRATORIO -> {
                 minimumFractionDigits = 0
                 maximumFractionDigits = 0
             }
@@ -176,7 +227,13 @@ fun formatarNumeroSinal(valor: Double, tipo: TipoSinalVital): String {
             }
         }
     }
-    val ajustado = if (tipo == TipoSinalVital.TENSAO_ARTERIAL) valor.roundToInt().toDouble() else valor
+    val ajustado = when (tipo) {
+        TipoSinalVital.TENSAO_ARTERIAL,
+        TipoSinalVital.FREQUENCIA_CARDIACA,
+        TipoSinalVital.SATURACAO_OXIGENIO,
+        TipoSinalVital.DEBITO_EXPIRATORIO -> valor.roundToInt().toDouble()
+        else -> valor
+    }
     return nf.format(ajustado)
 }
 

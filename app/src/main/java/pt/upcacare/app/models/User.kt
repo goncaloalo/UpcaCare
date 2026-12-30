@@ -12,5 +12,6 @@ data class User(
     var dataNascimento: Timestamp? = null,
     var numeroUtente: String? = null,
     var estado: String? = null,
+    var doencasCronicas: List<String> = emptyList(),
     @ServerTimestamp var criadoEm: Timestamp? = null
 )

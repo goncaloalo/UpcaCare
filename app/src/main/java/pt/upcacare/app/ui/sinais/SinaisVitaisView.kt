@@ -613,8 +613,12 @@ private fun CartaoRegistoSinal(
                     )
                     nivel?.let { BadgeNivelSinal(it) }
                 }
+                val dataEMomento = listOfNotNull(
+                    formato.format(Date(registo.dataHora)),
+                    registo.momento?.takeIf { it.isNotBlank() }
+                ).joinToString(" · ")
                 Text(
-                    text = formato.format(Date(registo.dataHora)),
+                    text = dataEMomento,
                     style = MaterialTheme.typography.bodySmall,
                     color = UpcaMuted
                 )
@@ -659,6 +663,7 @@ private fun DialogRegistarSinalVital(
     var valorPrincipalTexto by remember { mutableStateOf("") }
     var valorSecundarioTexto by remember { mutableStateOf("") }
     var pulsoTexto by remember { mutableStateOf("") }
+    var momento by remember { mutableStateOf<String?>(null) }
     var nota by remember { mutableStateOf("") }
     var aGuardar by remember { mutableStateOf(false) }
     var erroSubmissao by remember { mutableStateOf<String?>(null) }
@@ -686,7 +691,8 @@ private fun DialogRegistarSinalVital(
             valorSecundario = secundario,
             pulso = pulso,
             dataHora = System.currentTimeMillis(),
-            nota = nota.trim().take(200)
+            nota = nota.trim().take(200),
+            momento = if (tipo == TipoSinalVital.GLICEMIA) momento else null
         )
     }
 
@@ -726,6 +732,7 @@ private fun DialogRegistarSinalVital(
                                     valorPrincipalTexto = ""
                                     valorSecundarioTexto = ""
                                     pulsoTexto = ""
+                                    momento = null
                                     erroSubmissao = null
                                 }
                             },
@@ -790,6 +797,28 @@ private fun DialogRegistarSinalVital(
                             colors = fieldColors,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        Text(
+                            text = "Momento (opcional)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = UpcaMuted
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(MOMENTOS_GLICEMIA, key = { it }) { opcao ->
+                                val selecionado = momento == opcao
+                                FilterChip(
+                                    selected = selecionado,
+                                    enabled = !aGuardar,
+                                    onClick = { momento = if (selecionado) null else opcao },
+                                    label = { Text(opcao, fontSize = 12.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = UpcaSurface,
+                                        labelColor = UpcaTitle,
+                                        selectedContainerColor = UpcaBlueSoft,
+                                        selectedLabelColor = UpcaBlue
+                                    )
+                                )
+                            }
+                        }
                     }
                     TipoSinalVital.PESO -> {
                         OutlinedTextField(
@@ -810,6 +839,45 @@ private fun DialogRegistarSinalVital(
                             onValueChange = { valorPrincipalTexto = it.take(5); erroSubmissao = null },
                             label = { Text("Temperatura (°C)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            enabled = !aGuardar,
+                            shape = UpcaControlShape,
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    TipoSinalVital.FREQUENCIA_CARDIACA -> {
+                        OutlinedTextField(
+                            value = valorPrincipalTexto,
+                            onValueChange = { valorPrincipalTexto = it.filter(Char::isDigit).take(3); erroSubmissao = null },
+                            label = { Text("Frequência cardíaca (bpm)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            enabled = !aGuardar,
+                            shape = UpcaControlShape,
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    TipoSinalVital.SATURACAO_OXIGENIO -> {
+                        OutlinedTextField(
+                            value = valorPrincipalTexto,
+                            onValueChange = { valorPrincipalTexto = it.filter(Char::isDigit).take(3); erroSubmissao = null },
+                            label = { Text("Saturação de oxigénio (%)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            enabled = !aGuardar,
+                            shape = UpcaControlShape,
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    TipoSinalVital.DEBITO_EXPIRATORIO -> {
+                        OutlinedTextField(
+                            value = valorPrincipalTexto,
+                            onValueChange = { valorPrincipalTexto = it.filter(Char::isDigit).take(3); erroSubmissao = null },
+                            label = { Text("Débito expiratório (L/min)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             enabled = !aGuardar,
                             shape = UpcaControlShape,
