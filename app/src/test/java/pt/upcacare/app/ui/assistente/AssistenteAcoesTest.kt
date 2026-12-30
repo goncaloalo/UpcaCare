@@ -177,4 +177,49 @@ class AssistenteAcoesTest {
         assertEquals("1", encontrarTomaPendenteAlvo(null, dados, agora)?.first?.id)
     }
 
+    @Test
+    fun extraiTensaoNovosSinaisEMomentoGlicemia() {
+        val acoes = extrairAcoesAssistente(
+            listOf(
+                mapOf(
+                    "tipo" to "REGISTAR_SINAL_VITAL",
+                    "sinalTipo" to "tensao_arterial",
+                    "valorPrincipal" to 125.0,
+                    "valorSecundario" to 82.0,
+                    "pulso" to 68
+                ),
+                mapOf(
+                    "tipo" to "REGISTAR_SINAL_VITAL",
+                    "sinalTipo" to "glicemia",
+                    "valorPrincipal" to 96.0,
+                    "momento" to "Em jejum"
+                ),
+                mapOf(
+                    "tipo" to "REGISTAR_SINAL_VITAL",
+                    "sinalTipo" to "saturacao",
+                    "valorPrincipal" to 98.0
+                ),
+                mapOf(
+                    "tipo" to "ABRIR_ECRA",
+                    "ecra" to "DOENCAS_CRONICAS"
+                )
+            )
+        )
+
+        assertEquals(4, acoes.size)
+        assertEquals(
+            AcaoAssistente.RegistarSinalVital(TipoSinalVital.TENSAO_ARTERIAL, 125.0, 82.0, 68, "", null),
+            acoes[0]
+        )
+        assertEquals(
+            AcaoAssistente.RegistarSinalVital(TipoSinalVital.GLICEMIA, 96.0, null, null, "", "Em jejum"),
+            acoes[1]
+        )
+        assertEquals(
+            AcaoAssistente.RegistarSinalVital(TipoSinalVital.SATURACAO_OXIGENIO, 98.0, null, null, "", null),
+            acoes[2]
+        )
+        assertEquals(AcaoAssistente.AbrirEcra(AtalhoAssistente.DOENCAS_CRONICAS), acoes[3])
+    }
+
 }

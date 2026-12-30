@@ -101,6 +101,7 @@ test("extrairRespostaAssistente interpreta JSON estruturado com acoes e faz fall
           valorPrincipal: 70,
           valorSecundario: null,
           pulso: null,
+          momento: null,
           nota: "Em jejum"
         }
       ]
@@ -121,7 +122,19 @@ test("sanitizarAcaoAssistente valida todos os tipos suportados e rejeita incompl
   assert.equal(sanitizarAcaoAssistente({ tipo: "REGISTAR_SINAL_VITAL", sinalTipo: "tensao_arterial", valorPrincipal: 120 }), null);
   assert.deepEqual(
     sanitizarAcaoAssistente({ tipo: "REGISTAR_SINAL_VITAL", sinalTipo: "tensao_arterial", valorPrincipal: 120, valorSecundario: 80, pulso: 70 }),
-    { tipo: "REGISTAR_SINAL_VITAL", sinalTipo: "tensao_arterial", valorPrincipal: 120, valorSecundario: 80, pulso: 70, nota: null }
+    { tipo: "REGISTAR_SINAL_VITAL", sinalTipo: "tensao_arterial", valorPrincipal: 120, valorSecundario: 80, pulso: 70, momento: null, nota: null }
+  );
+  assert.deepEqual(
+    sanitizarAcaoAssistente({ tipo: "REGISTAR_SINAL_VITAL", sinalTipo: "glicemia", valorPrincipal: 98, momento: "Em jejum" }),
+    { tipo: "REGISTAR_SINAL_VITAL", sinalTipo: "glicemia", valorPrincipal: 98, valorSecundario: null, pulso: null, momento: "Em jejum", nota: null }
+  );
+  assert.deepEqual(
+    sanitizarAcaoAssistente({ tipo: "REGISTAR_SINAL_VITAL", sinalTipo: "saturacao", valorPrincipal: 98 }),
+    { tipo: "REGISTAR_SINAL_VITAL", sinalTipo: "saturacao", valorPrincipal: 98, valorSecundario: null, pulso: null, momento: null, nota: null }
+  );
+  assert.deepEqual(
+    sanitizarAcaoAssistente({ tipo: "ABRIR_ECRA", ecra: "doencas_cronicas" }),
+    { tipo: "ABRIR_ECRA", ecra: "DOENCAS_CRONICAS" }
   );
   assert.deepEqual(
     sanitizarAcaoAssistente({ tipo: "ADICIONAR_MEDICAMENTO", nome: "Ben-u-ron", horarios: ["8:00", "20:00", "08:00"], diasSemana: [5, 1, 5] }),

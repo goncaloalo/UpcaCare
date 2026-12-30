@@ -271,4 +271,31 @@ class MotorAssistenteTest {
         assertTrue(febre.texto.contains("112"))
         assertTrue(febre.texto.contains("SNS 24"))
     }
+
+    @Test
+    fun integraDoencasCronicasENovosSinaisNoContextoEMotorLocal() {
+        val dadosComDoencas = dadosBase.copy(
+            doencasCronicas = listOf("Diabetes", "Asma"),
+            sinaisVitais = dadosBase.sinaisVitais + listOf(
+                RegistoSinalVital(
+                    id = "spo2-1",
+                    tipo = TipoSinalVital.SATURACAO_OXIGENIO,
+                    valorPrincipal = 97.0,
+                    dataHora = agora - 30 * 60_000L
+                )
+            )
+        )
+        val contexto = construirContextoAssistente(dadosComDoencas, agora, fuso)
+        assertTrue(contexto.contains("Doenças crónicas: Diabetes, Asma"))
+        assertTrue(contexto.contains("97 %"))
+
+        val respDoencas = responderPergunta("Quais são as minhas doenças crónicas?", dadosComDoencas, agora, fuso)
+        assertTrue(respDoencas.texto.contains("Diabetes"))
+        assertTrue(respDoencas.texto.contains("Asma"))
+        assertEquals(AtalhoAssistente.DOENCAS_CRONICAS, respDoencas.atalho)
+
+        val respSpo2 = responderPergunta("Qual foi a minha saturação de oxigénio?", dadosComDoencas, agora, fuso)
+        assertTrue(respSpo2.texto.contains("97 %"))
+        assertTrue(respSpo2.texto.contains("Normal"))
+    }
 }

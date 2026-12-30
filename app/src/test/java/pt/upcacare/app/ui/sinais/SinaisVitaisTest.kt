@@ -20,9 +20,16 @@ class SinaisVitaisTest {
     @Test
     fun resolveTipoPorChave() {
         assertEquals(TipoSinalVital.TENSAO_ARTERIAL, TipoSinalVital.deChave("tensao"))
+        assertEquals(TipoSinalVital.TENSAO_ARTERIAL, TipoSinalVital.deChave("tensao_arterial"))
         assertEquals(TipoSinalVital.GLICEMIA, TipoSinalVital.deChave("glicemia"))
         assertEquals(TipoSinalVital.PESO, TipoSinalVital.deChave("peso"))
         assertEquals(TipoSinalVital.TEMPERATURA, TipoSinalVital.deChave("temperatura"))
+        assertEquals(TipoSinalVital.FREQUENCIA_CARDIACA, TipoSinalVital.deChave("frequencia"))
+        assertEquals(TipoSinalVital.FREQUENCIA_CARDIACA, TipoSinalVital.deChave("frequencia_cardiaca"))
+        assertEquals(TipoSinalVital.SATURACAO_OXIGENIO, TipoSinalVital.deChave("saturacao"))
+        assertEquals(TipoSinalVital.SATURACAO_OXIGENIO, TipoSinalVital.deChave("spo2"))
+        assertEquals(TipoSinalVital.DEBITO_EXPIRATORIO, TipoSinalVital.deChave("debito"))
+        assertEquals(TipoSinalVital.DEBITO_EXPIRATORIO, TipoSinalVital.deChave("debito_expiratorio"))
         assertNull(TipoSinalVital.deChave("desconhecido"))
         assertNull(TipoSinalVital.deChave(null))
     }
@@ -258,5 +265,34 @@ class SinaisVitaisTest {
         assertTrue(formatarValorSinal(registos[0]).contains("120/80 mmHg"))
         assertTrue(formatarValorSinal(registos[0]).contains("70 bpm"))
         assertTrue(formatarMediaSinal(TipoSinalVital.TENSAO_ARTERIAL, media7d).contains("125/82 mmHg"))
+    }
+
+    @Test
+    fun validaClassificaEFormataNovosSinaisCronicos() {
+        val fcBaixa = RegistoSinalVital(tipo = TipoSinalVital.FREQUENCIA_CARDIACA, valorPrincipal = 46.0)
+        val fcNormal = RegistoSinalVital(tipo = TipoSinalVital.FREQUENCIA_CARDIACA, valorPrincipal = 72.0)
+        val fcAlta = RegistoSinalVital(tipo = TipoSinalVital.FREQUENCIA_CARDIACA, valorPrincipal = 115.0)
+        assertNull(validarRegistoSinal(fcNormal))
+        assertNotNull(validarRegistoSinal(RegistoSinalVital(tipo = TipoSinalVital.FREQUENCIA_CARDIACA, valorPrincipal = 15.0)))
+        assertEquals(NivelSinal.BAIXO, classificarSinal(fcBaixa))
+        assertEquals(NivelSinal.NORMAL, classificarSinal(fcNormal))
+        assertEquals(NivelSinal.ELEVADO, classificarSinal(fcAlta))
+        assertEquals("72 bpm", formatarValorSinal(fcNormal))
+
+        val spo2Baixa = RegistoSinalVital(tipo = TipoSinalVital.SATURACAO_OXIGENIO, valorPrincipal = 90.0)
+        val spo2Atencao = RegistoSinalVital(tipo = TipoSinalVital.SATURACAO_OXIGENIO, valorPrincipal = 93.0)
+        val spo2Normal = RegistoSinalVital(tipo = TipoSinalVital.SATURACAO_OXIGENIO, valorPrincipal = 98.0)
+        assertNull(validarRegistoSinal(spo2Normal))
+        assertNotNull(validarRegistoSinal(RegistoSinalVital(tipo = TipoSinalVital.SATURACAO_OXIGENIO, valorPrincipal = 101.0)))
+        assertEquals(NivelSinal.BAIXO, classificarSinal(spo2Baixa))
+        assertEquals(NivelSinal.ATENCAO, classificarSinal(spo2Atencao))
+        assertEquals(NivelSinal.NORMAL, classificarSinal(spo2Normal))
+        assertEquals("98 %", formatarValorSinal(spo2Normal))
+
+        val pef = RegistoSinalVital(tipo = TipoSinalVital.DEBITO_EXPIRATORIO, valorPrincipal = 410.0)
+        assertNull(validarRegistoSinal(pef))
+        assertNotNull(validarRegistoSinal(RegistoSinalVital(tipo = TipoSinalVital.DEBITO_EXPIRATORIO, valorPrincipal = 20.0)))
+        assertNull(classificarSinal(pef))
+        assertEquals("410 L/min", formatarValorSinal(pef))
     }
 }

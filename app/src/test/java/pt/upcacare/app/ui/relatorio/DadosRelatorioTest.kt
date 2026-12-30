@@ -186,4 +186,17 @@ class DadosRelatorioTest {
         assertEquals(100, resumo.percentagem)
     }
 
+    @Test
+    fun gerarResumoCuidadorIncluiDoencasCronicasQuandoConfiguradas() {
+        val texto = gerarResumoCuidador(
+            ResumoCuidadorDados(
+                nomeUtente = "Maria",
+                doencasCronicas = listOf("Diabetes", "Hipertensão arterial"),
+                agoraMillis = instante(20, 14, 0),
+                fuso = fuso
+            )
+        )
+        assertTrue(texto.contains("Doenças crónicas: Diabetes, Hipertensão arterial"))
+    }
+
 }
