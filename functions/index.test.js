@@ -137,6 +137,18 @@ test("sanitizarAcaoAssistente valida todos os tipos suportados e rejeita incompl
     { tipo: "ABRIR_ECRA", ecra: "DOENCAS_CRONICAS" }
   );
   assert.deepEqual(
+    sanitizarAcaoAssistente({ tipo: "ATUALIZAR_DOENCAS_CRONICAS", doencasAdicionar: ["diabetes", "asma", "diabetes"], doencasRemover: ["obesidade"] }),
+    { tipo: "ATUALIZAR_DOENCAS_CRONICAS", doencasAdicionar: ["diabetes", "asma"], doencasRemover: ["obesidade"] }
+  );
+  assert.equal(
+    sanitizarAcaoAssistente({ tipo: "ATUALIZAR_DOENCAS_CRONICAS", doencasAdicionar: [], doencasRemover: [] }),
+    null
+  );
+  assert.equal(
+    sanitizarAcaoAssistente({ tipo: "ATUALIZAR_DOENCAS_CRONICAS", doencasAdicionar: ["desconhecida"] }),
+    null
+  );
+  assert.deepEqual(
     sanitizarAcaoAssistente({ tipo: "ADICIONAR_MEDICAMENTO", nome: "Ben-u-ron", horarios: ["8:00", "20:00", "08:00"], diasSemana: [5, 1, 5] }),
     {
       tipo: "ADICIONAR_MEDICAMENTO",

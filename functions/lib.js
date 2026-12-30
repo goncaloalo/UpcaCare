@@ -84,7 +84,18 @@ const TIPOS_ACAO_ASSISTENTE = [
   "DEFINIR_TEMA",
   "DEFINIR_ESCALA_TEXTO",
   "DEFINIR_OBJETIVO_PASSOS",
+  "ATUALIZAR_DOENCAS_CRONICAS",
   "ABRIR_ECRA"
+];
+
+const DOENCAS_CRONICAS_VALIDAS = [
+  "diabetes",
+  "hipertensao",
+  "insuficiencia_cardiaca",
+  "asma",
+  "dpoc",
+  "doenca_renal",
+  "obesidade"
 ];
 
 const TIPOS_SINAL_VITAL = [
@@ -148,6 +159,14 @@ const SCHEMA_ACAO_ASSISTENTE = {
       enum: [...ESCALAS_TEXTO_APP, null]
     },
     objetivoPassos: { type: ["integer", "null"] },
+    doencasAdicionar: {
+      type: ["array", "null"],
+      items: { type: "string", enum: DOENCAS_CRONICAS_VALIDAS }
+    },
+    doencasRemover: {
+      type: ["array", "null"],
+      items: { type: "string", enum: DOENCAS_CRONICAS_VALIDAS }
+    },
     ecra: {
       type: ["string", "null"],
       enum: [...ATALHOS_ASSISTENTE, null]
@@ -369,6 +388,20 @@ function sanitizarAcaoAssistente(raw) {
       const objetivoPassos = inteiro(raw.objetivoPassos);
       if (objetivoPassos === null || objetivoPassos < 100 || objetivoPassos > 100000) return null;
       return { tipo, objetivoPassos };
+    }
+    case "ATUALIZAR_DOENCAS_CRONICAS": {
+      const normalizarLista = valor => {
+        if (valor == null) return [];
+        if (!Array.isArray(valor)) return null;
+        const limpos = valor.map(v => (typeof v === "string" ? v.trim().toLowerCase() : ""));
+        if (limpos.some(id => !DOENCAS_CRONICAS_VALIDAS.includes(id))) return null;
+        return [...new Set(limpos)];
+      };
+      const doencasAdicionar = normalizarLista(raw.doencasAdicionar);
+      const doencasRemover = normalizarLista(raw.doencasRemover);
+      if (doencasAdicionar === null || doencasRemover === null) return null;
+      if (doencasAdicionar.length === 0 && doencasRemover.length === 0) return null;
+      return { tipo, doencasAdicionar, doencasRemover };
     }
     case "ABRIR_ECRA": {
       const ecra = typeof raw.ecra === "string" ? raw.ecra.trim().toUpperCase() : "";

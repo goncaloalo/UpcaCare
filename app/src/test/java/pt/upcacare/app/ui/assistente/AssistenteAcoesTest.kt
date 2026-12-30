@@ -202,11 +202,16 @@ class AssistenteAcoesTest {
                 mapOf(
                     "tipo" to "ABRIR_ECRA",
                     "ecra" to "DOENCAS_CRONICAS"
+                ),
+                mapOf(
+                    "tipo" to "ATUALIZAR_DOENCAS_CRONICAS",
+                    "doencasAdicionar" to listOf("diabetes", "hipertensao"),
+                    "doencasRemover" to listOf("obesidade")
                 )
             )
         )
 
-        assertEquals(4, acoes.size)
+        assertEquals(5, acoes.size)
         assertEquals(
             AcaoAssistente.RegistarSinalVital(TipoSinalVital.TENSAO_ARTERIAL, 125.0, 82.0, 68, "", null),
             acoes[0]
@@ -220,6 +225,15 @@ class AssistenteAcoesTest {
             acoes[2]
         )
         assertEquals(AcaoAssistente.AbrirEcra(AtalhoAssistente.DOENCAS_CRONICAS), acoes[3])
+        assertEquals(
+            AcaoAssistente.AtualizarDoencasCronicas(listOf("diabetes", "hipertensao"), listOf("obesidade")),
+            acoes[4]
+        )
+        assertTrue(
+            extrairAcoesAssistente(
+                listOf(mapOf("tipo" to "ATUALIZAR_DOENCAS_CRONICAS", "doencasAdicionar" to listOf("invalida")))
+            ).isEmpty()
+        )
     }
 
 }
