@@ -3,6 +3,11 @@ package pt.upcacare.app.models
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 
+const val ORIGEM_PREPARACAO_DOCUMENTO = "documento"
+const val ORIGEM_PREPARACAO_CATALOGO = "catalogo"
+const val ORIGEM_PREPARACAO_IA = "ia"
+const val ORIGEM_PREPARACAO_MANUAL = "manual"
+
 data class Exame(
     @DocumentId var id: String? = null,
     var nome: String? = null,
@@ -10,6 +15,8 @@ data class Exame(
     var local: String? = null,
     var preparacao: String? = null,
     var preparacaoSimplificada: String? = null,
+    var origemPreparacao: String? = null,
+    var passosPreparacaoConcluidos: List<Int> = emptyList(),
     var estado: String? = "agendado",
     // Indica se o exame tem pelo menos um aviso (mantido por compatibilidade com versões anteriores)
     var lembrete: Boolean = false,
@@ -21,7 +28,7 @@ data class Exame(
 
 // Antecedências que o utilizador pode escolher para os avisos de um exame (em minutos).
 val OPCOES_LEMBRETE_EXAME: List<Long> =
-    listOf(5L, 10L, 15L, 30L, 60L, 120L, 180L, 1440L, 2880L, 10080L)
+    listOf(5L, 10L, 15L, 30L, 60L, 120L, 180L, 480L, 720L, 1440L, 2880L, 10080L)
 
 // Avisos efetivos de um exame; os exames antigos com lembrete ativo avisavam 1 dia antes.
 fun minutosDosAvisos(exame: Exame): List<Long> =
