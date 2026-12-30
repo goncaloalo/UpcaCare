@@ -64,14 +64,28 @@ private const val DOENCAS = "doencas"
 
 // Única entrada: alterna entre a lista, a escolha das doenças e o registo
 @Composable
-fun CronicasView() {
+fun CronicasView(onVoltar: (() -> Unit)? = null) {
     val viewModel: CronicasViewModel = hiltViewModel()
     var ecra by rememberSaveable { mutableStateOf(LISTA) }
     val navegar = { destino: String -> viewModel.limparAvisos(); ecra = destino }
 
     val estado by viewModel.estado.collectAsState()
     if (ecra == LISTA) {
-        ListaRegistos(estado, navegar)
+        if (onVoltar != null) {
+            BackHandler { onVoltar() }
+            Column(Modifier.fillMaxSize().background(UpcaBackground)) {
+                TextButton(onClick = onVoltar, modifier = Modifier.padding(start = 8.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = UpcaMuted)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Voltar ao perfil", color = UpcaMuted)
+                }
+                Box(Modifier.weight(1f)) {
+                    ListaRegistos(estado, navegar)
+                }
+            }
+        } else {
+            ListaRegistos(estado, navegar)
+        }
         return
     }
     BackHandler { navegar(LISTA) }

@@ -1,5 +1,6 @@
 package pt.upcacare.app.ui.profile
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +19,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import pt.upcacare.app.ui.cronic.CronicasView
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,9 +88,15 @@ fun ProfileView(
     val viewModel: ProfileViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsState()
 
+    var mostrarDoencas by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var mostrarAlterarPassword by remember { mutableStateOf(false) }
     var mostrarEliminarConta by remember { mutableStateOf(false) }
+
+    if (mostrarDoencas) {
+        CronicasView(onVoltar = { mostrarDoencas = false })
+        return
+    }
     // O calendário devolve a data em UTC, por isso formatamos também em UTC
     val formatoData = remember {
         SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).apply {
@@ -282,6 +292,40 @@ fun ProfileView(
                 )
             } else {
                 Text("Guardar alterações", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+
+        UpcaCard(Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    UpcaIconBadge(
+                        icon = Icons.Filled.Favorite,
+                        tint = UpcaBlue,
+                        containerColor = UpcaBlueSoft
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Doenças crónicas e registos", style = MaterialTheme.typography.titleMedium, color = UpcaTitle)
+                        Text(
+                            "Indique as suas doenças para acompanhar a sua glicemia, tensão, peso e mais.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = UpcaMuted
+                        )
+                    }
+                }
+                UpcaSecondaryButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentColor = UpcaBlue,
+                    borderColor = UpcaBlue.copy(alpha = 0.35f),
+                    onClick = { mostrarDoencas = true }
+                ) {
+                    Text("Gerir doenças e registos", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
 
