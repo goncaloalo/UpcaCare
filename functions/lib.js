@@ -652,6 +652,46 @@ function extrairDocumentoMedico(rawText) {
   };
 }
 
+function validarPedidoSugestaoExame(data) {
+  const nomeExame = typeof data?.nomeExame === "string" ? data.nomeExame.trim().slice(0, 160) : "";
+  if (nomeExame.length < 3) {
+    return { erro: "Indique o nome do exame (pelo menos 3 caracteres)." };
+  }
+  return { nomeExame };
+}
+
+function normalizarSugestaoPreparacao(rawText) {
+  if (typeof rawText !== "string") return null;
+  let limpo = rawText.trim();
+  if (!limpo) return null;
+
+  const fenceMatch = /^```(?:\w+)?\s*\r?\n?([\s\S]*?)\r?\n?```$/i.exec(limpo);
+  if (fenceMatch) {
+    limpo = fenceMatch[1].trim();
+  }
+
+  const linhas = limpo
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map(l => l.trim().replace(/\*\*|__/g, ""))
+    .filter(Boolean);
+
+  if (linhas.length === 0) return null;
+
+  const pontosBrutos = linhas.filter(l => /^(?:[•\-*–—]|\d+[.)])\s*/.test(l));
+  const escolhidas = (pontosBrutos.length > 0 ? pontosBrutos : linhas)
+    .slice(0, 8)
+    .map(l => {
+      const semMarcador = l.replace(/^(?:[•\-*–—]|\d+[.)])\s*/, "").trim();
+      return semMarcador ? `• ${semMarcador}` : null;
+    })
+    .filter(Boolean);
+
+  if (escolhidas.length === 0) return null;
+  const resultado = escolhidas.join("\n").slice(0, 1500).trim();
+  return resultado || null;
+}
+
 module.exports = {
   normalizarGtin,
   registoDeProduto,
@@ -669,5 +709,7 @@ module.exports = {
   TIPOS_DOCUMENTO_MEDICO,
   SCHEMA_DOCUMENTO_MEDICO,
   validarPedidoDocumento,
-  extrairDocumentoMedico
+  extrairDocumentoMedico,
+  validarPedidoSugestaoExame,
+  normalizarSugestaoPreparacao
 };

@@ -12,7 +12,9 @@ const {
   erroQuotaZeroFreeTier,
   SCHEMA_DOCUMENTO_MEDICO,
   validarPedidoDocumento,
-  extrairDocumentoMedico
+  extrairDocumentoMedico,
+  validarPedidoSugestaoExame,
+  normalizarSugestaoPreparacao
 } = require("./lib");
 
 const apiKey = defineSecret("MYHEALTHBOX_API_KEY");
@@ -280,6 +282,75 @@ exports.simplificarPreparacaoExame = onCall({
 
   guardarCache(chaveCache, texto);
   return { simplificada: texto };
+});
+
+exports.sugerirPreparacaoExame = onCall({
+  region: "europe-west1",
+  secrets: [geminiApiKey],
+  timeoutSeconds: 45,
+  maxInstances: 2
+}, async request => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Inicie sessão para obter sugestões de preparação.");
+  }
+
+  const validado = validarPedidoSugestaoExame(request.data);
+  if (validado.erro) {
+    throw new HttpsError("invalid-argument", validado.erro);
+  }
+
+  const chaveCache = `sugestao_exame:${validado.nomeExame.toLowerCase()}`;
+  const emCache = lerCache(chaveCache);
+  if (emCache !== undefined) {
+    return { preparacao: emCache };
+  }
+
+  const promptSistema =
+    "És um assistente clínico português que indica a preparação habitual de exames médicos em português europeu simples e claro, " +
+    "pensado para utentes idosos em Portugal. Regras obrigatórias:\n" +
+    "- Devolve entre 3 e 5 pontos práticos e curtos começados por '• '.\n" +
+    "- Indica os cuidados típicos do exame (ex.: horas de jejum quando aplicável, hidratação, roupa confortável, retirar metais, levar exames anteriores ou ir acompanhado se houver sedação).\n" +
+    "- Se o exame normalmente não exigir preparação especial, diz isso claramente no primeiro ponto.\n" +
+    "- NUNCA faças diagnósticos e NUNCA mandes suspender ou alterar medicação habitual: inclui sempre um ponto curto a recordar para confirmar com o médico ou clínica eventuais instruções específicas ou ajustes de medicação.\n" +
+    "- Devolve apenas a lista de pontos começados por '• ', sem título, sem introduções e sem asteriscos markdown.";
+
+  const promptUtilizador = `Qual é a preparação habitual para o exame: ${validado.nomeExame}?`;
+
+  let texto;
+  try {
+    const client = criarClienteGemini();
+    const interaction = await criarInteracaoComFallback(
+      client,
+      {
+        system_instruction: promptSistema,
+        input: promptUtilizador,
+        store: false,
+        generation_config: {
+          max_output_tokens: 768
+        }
+      },
+      "sugerirPreparacaoExame",
+      null,
+      30_000
+    );
+    texto = normalizarSugestaoPreparacao(interaction.output_text);
+  } catch (erro) {
+    const status = statusDeErroGemini(erro);
+    if (status === 402 || status === 429) {
+      throw new HttpsError("resource-exhausted", "Limite de sugestões atingido. Tente mais tarde.");
+    }
+    if (erroFoiTimeout(erro)) {
+      throw new HttpsError("deadline-exceeded", "A sugestão de preparação demorou demasiado tempo.");
+    }
+    throw new HttpsError("unavailable", "Não foi possível obter a sugestão de preparação agora.");
+  }
+
+  if (!texto) {
+    throw new HttpsError("unavailable", "Não foi possível gerar uma sugestão de preparação para este exame.");
+  }
+
+  guardarCache(chaveCache, texto);
+  return { preparacao: texto };
 });
 
 exports.perguntarAssistente = onCall({
