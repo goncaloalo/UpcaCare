@@ -15,6 +15,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -102,6 +103,27 @@ fun EmergenciaView() {
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    val doencasFaltantes = remember(estado.doencasPerfil, rascunho.condicoes) {
+                        val atualLower = rascunho.condicoes.lowercase()
+                        estado.doencasPerfil.filter { it.lowercase() !in atualLower }
+                    }
+                    if (doencasFaltantes.isNotEmpty()) {
+                        TextButton(
+                            enabled = !estado.ocupado,
+                            onClick = {
+                                val atual = rascunho.condicoes.trim()
+                                val acrescento = doencasFaltantes.joinToString(", ")
+                                val atualizado = if (atual.isBlank()) acrescento else "$atual, $acrescento"
+                                rascunho = rascunho.copy(condicoes = atualizado)
+                            }
+                        ) {
+                            Text(
+                                "Importar doenças do perfil (${doencasFaltantes.size})",
+                                color = UpcaBlue,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = rascunho.contacto,
                         onValueChange = { rascunho = rascunho.copy(contacto = it) },

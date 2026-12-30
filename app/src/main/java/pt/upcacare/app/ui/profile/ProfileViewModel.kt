@@ -5,14 +5,18 @@ import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import pt.upcacare.app.repositories.ProfileRepository
 import pt.upcacare.app.repositories.ResultWrapper
+import pt.upcacare.app.ui.cronic.DoencasCronicasRepository
+import pt.upcacare.app.ui.cronic.nomesDoencasCronicas
 import java.util.Date
 import javax.inject.Inject
 
@@ -23,6 +27,7 @@ data class ProfileViewState(
     val telefone: String = "",
     val dataNascimento: Long? = null,   // milissegundos UTC
     val numeroUtente: String = "",
+    val doencasCronicas: List<String> = emptyList(),
     val passwordAtual: String = "",     // só necessária se o email for alterado
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
@@ -38,6 +43,8 @@ data class ProfileViewState(
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
+    private val doencasCronicasRepository: DoencasCronicasRepository,
+    private val auth: FirebaseAuth,
     @param:ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -46,6 +53,17 @@ class ProfileViewModel @Inject constructor(
 
     init {
         loadProfile()
+        observarDoencas()
+    }
+
+    private fun observarDoencas() {
+        val uid = auth.currentUser?.uid ?: return
+        doencasCronicasRepository.observar(uid)
+            .catch { /* O erro principal do perfil já é tratado em loadProfile */ }
+            .onEach { ids ->
+                _uiState.value = _uiState.value.copy(doencasCronicas = nomesDoencasCronicas(ids))
+            }
+            .launchIn(viewModelScope)
     }
 
     fun updateNome(value: String) { _uiState.value = _uiState.value.copy(nome = value, message = null) }
@@ -74,6 +92,7 @@ class ProfileViewModel @Inject constructor(
                         telefone = u.telefone ?: "",
                         dataNascimento = u.dataNascimento?.toDate()?.time,
                         numeroUtente = u.numeroUtente ?: "",
+                        doencasCronicas = nomesDoencasCronicas(u.doencasCronicas),
                         isLoading = false,
                         error = null
                     )

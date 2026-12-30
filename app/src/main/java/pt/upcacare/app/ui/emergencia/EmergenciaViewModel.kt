@@ -15,10 +15,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pt.upcacare.app.repositories.MedicamentosRepository
+import pt.upcacare.app.ui.cronic.DoencasCronicasRepository
+import pt.upcacare.app.ui.cronic.nomesDoencasCronicas
 
 internal data class EstadoEmergencia(
     val cartao: CartaoEmergencia = CartaoEmergencia(),
     val medicacao: List<String> = emptyList(),
+    val doencasPerfil: List<String> = emptyList(),
     val visivel: Boolean = false,
     val ocupado: Boolean = true,
     val aviso: String? = null
@@ -28,7 +31,8 @@ internal data class EstadoEmergencia(
 class EmergenciaViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val auth: FirebaseAuth,
-    private val medicamentosRepository: MedicamentosRepository
+    private val medicamentosRepository: MedicamentosRepository,
+    private val doencasCronicasRepository: DoencasCronicasRepository
 ) : ViewModel() {
     private val uid = auth.currentUser?.uid
     private val _estado = MutableStateFlow(EstadoEmergencia())
@@ -49,7 +53,10 @@ class EmergenciaViewModel @Inject constructor(
                         incluirMedicacao = prefs.getBoolean("incluirMedicacao", false)
                     )
                 }
-                _estado.value = EstadoEmergencia(cartao = cartao, ocupado = false)
+                val doencas = runCatching {
+                    nomesDoencasCronicas(doencasCronicasRepository.observar(uid).first())
+                }.getOrDefault(emptyList())
+                _estado.value = EstadoEmergencia(cartao = cartao, doencasPerfil = doencas, ocupado = false)
             }
         }
     }
@@ -72,7 +79,7 @@ class EmergenciaViewModel @Inject constructor(
                     .commit()
             }
             _estado.value = if (guardado) {
-                EstadoEmergencia(cartao = dados, ocupado = false, aviso = "Cartão guardado.")
+                _estado.value.copy(cartao = dados, ocupado = false, aviso = "Cartão guardado.")
             } else {
                 _estado.value.copy(ocupado = false, aviso = "Não foi possível guardar o cartão.")
             }
