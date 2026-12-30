@@ -82,7 +82,10 @@ import pt.upcacare.app.ui.assistente.AssistenteView
 import pt.upcacare.app.ui.assistente.AtalhoAssistente
 import pt.upcacare.app.ui.calendario.CalendarioView
 import pt.upcacare.app.ui.components.MyTopBar
+import pt.upcacare.app.ui.cronic.MinhasDoencasScreen
+import pt.upcacare.app.ui.cronic.RegistoMedicaoScreen
 import pt.upcacare.app.ui.documentos.DigitalizarDocumentoView
+import pt.upcacare.app.ui.sinais.TipoSinalVital
 import pt.upcacare.app.ui.exames.ExamesView
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import pt.upcacare.app.ui.home.HomeView
@@ -149,9 +152,10 @@ class MainActivity : ComponentActivity() {
 
             val entradaAtual by navController.currentBackStackEntryAsState()
             val rotaAtual = entradaAtual?.destination?.route
+            val tipoMedicaoRota = entradaAtual?.arguments?.getString("tipo")
             val ecraAutenticacao = rotaAtual == Screen.Login.route || rotaAtual == Screen.Register.route
 
-            val title = remember(rotaAtual, pagerState.currentPage) {
+            val title = remember(rotaAtual, pagerState.currentPage, tipoMedicaoRota) {
                 when (rotaAtual) {
                     Screen.Home.route -> when (pagerState.currentPage) {
                         1 -> "Medicamentos"
@@ -161,6 +165,8 @@ class MainActivity : ComponentActivity() {
                         else -> "UpcaCare"
                     }
                     "mais" -> "Mais"
+                    "mais/cronicas/doencas" -> "As minhas doenças"
+                    "mais/cronicas/medicao/{tipo}" -> TipoSinalVital.deChave(tipoMedicaoRota)?.rotulo ?: "Medição"
                     Screen.Assistente.route -> "Assistente virtual"
                     Screen.Calendario.route -> "Calendário"
                     Screen.Exames.route -> "Exames"
@@ -500,7 +506,12 @@ class MainActivity : ComponentActivity() {
                                     3 -> ExamesView(
                                         onDigitalizar = { navController.navigate(Screen.DigitalizarDocumento.route) }
                                     )
-                                    4 -> ProfileView(onLogout = realizarLogout, onContaEliminada = irParaLogin)
+                                    4 -> ProfileView(
+                                        onLogout = realizarLogout,
+                                        onContaEliminada = irParaLogin,
+                                        onGerirDoencas = { navController.navigate("mais/cronicas/doencas") },
+                                        onAbrirCronicas = { navController.navigate("mais/cronicas") }
+                                    )
                                 }
                             }
                         }
@@ -510,6 +521,15 @@ class MainActivity : ComponentActivity() {
                         ferramentas.forEach { ferramenta ->
                             composable("mais/" + ferramenta.rota) {
                                 ferramenta.conteudo { rota -> navController.navigate(rota) }
+                            }
+                        }
+                        composable("mais/cronicas/doencas") {
+                            MinhasDoencasScreen(onGuardado = { navController.popBackStack() })
+                        }
+                        composable("mais/cronicas/medicao/{tipo}") { backStackEntry ->
+                            val tipo = TipoSinalVital.deChave(backStackEntry.arguments?.getString("tipo"))
+                            if (tipo != null) {
+                                RegistoMedicaoScreen(tipo = tipo)
                             }
                         }
                         composable(route = Screen.Assistente.route) {
@@ -542,6 +562,7 @@ class MainActivity : ComponentActivity() {
                                         AtalhoAssistente.ESTATISTICAS -> navController.navigate("mais/adesao")
                                         AtalhoAssistente.HISTORICO -> navController.navigate("mais/historico")
                                         AtalhoAssistente.SINAIS_VITAIS -> navController.navigate("mais/sinais")
+                                        AtalhoAssistente.DOENCAS_CRONICAS -> navController.navigate("mais/cronicas")
                                         AtalhoAssistente.RELATORIO -> navController.navigate("mais/relatorio")
                                         AtalhoAssistente.PASSOS -> navController.navigate("mais/saude")
                                         AtalhoAssistente.CARTAO_EMERGENCIA -> navController.navigate("mais/cartao")
@@ -587,7 +608,12 @@ class MainActivity : ComponentActivity() {
                             AlertasView()
                         }
                         composable(route = Screen.Profile.route) {
-                            ProfileView(onLogout = realizarLogout, onContaEliminada = irParaLogin)
+                            ProfileView(
+                                onLogout = realizarLogout,
+                                onContaEliminada = irParaLogin,
+                                onGerirDoencas = { navController.navigate("mais/cronicas/doencas") },
+                                onAbrirCronicas = { navController.navigate("mais/cronicas") }
+                            )
                         }
                         composable(route = Screen.Login.route) {
                             LoginView(
