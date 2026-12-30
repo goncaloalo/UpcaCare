@@ -531,7 +531,10 @@ class MainActivity : ComponentActivity() {
                         composable("mais/cronicas/medicao/{tipo}") { backStackEntry ->
                             val tipo = TipoSinalVital.deChave(backStackEntry.arguments?.getString("tipo"))
                             if (tipo != null) {
-                                RegistoMedicaoScreen(tipo = tipo)
+                                RegistoMedicaoScreen(
+                                    tipo = tipo,
+                                    onGuardado = { navController.popBackStack() }
+                                )
                             }
                         }
                         composable(route = Screen.Assistente.route) {

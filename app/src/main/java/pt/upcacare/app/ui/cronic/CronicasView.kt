@@ -123,7 +123,8 @@ fun MinhasDoencasScreen(
 
 @Composable
 fun RegistoMedicaoScreen(
-    tipo: TipoSinalVital
+    tipo: TipoSinalVital,
+    onGuardado: () -> Unit = {}
 ) {
     val viewModel: CronicasViewModel = hiltViewModel()
     val estado by viewModel.estado.collectAsState()
@@ -131,7 +132,12 @@ fun RegistoMedicaoScreen(
         tipo = tipo,
         estado = estado,
         onLimparAvisos = viewModel::limparAvisos,
-        onAdicionar = viewModel::adicionar,
+        onAdicionar = { registo, limparCampos ->
+            viewModel.adicionar(registo) {
+                limparCampos()
+                onGuardado()
+            }
+        },
         onRemover = viewModel::remover
     )
 }
