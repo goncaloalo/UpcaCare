@@ -177,9 +177,13 @@ class AssistenteViewModel @Inject constructor(
             }
             is AcaoAssistente.AdicionarExame -> {
                 val base = "Agendar ${acao.nome} para ${acao.data} às ${acao.hora}"
+                val catalogo = if (acao.preparacao.isBlank()) {
+                    pt.upcacare.app.ui.exames.encontrarExameCatalogo(acao.nome)
+                } else null
                 val extras = listOfNotNull(
                     acao.local.takeIf { it.isNotBlank() }?.let { "Local: $it" },
                     acao.preparacao.takeIf { it.isNotBlank() }?.let { "Preparação: $it" }
+                        ?: catalogo?.let { "Preparação habitual incluída (editável): ${it.resumoCurto}" }
                 )
                 if (extras.isEmpty()) base else "$base\n${extras.joinToString("\n")}"
             }

@@ -6,6 +6,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import pt.upcacare.app.models.Exame
+import pt.upcacare.app.models.ORIGEM_PREPARACAO_CATALOGO
+import pt.upcacare.app.models.ORIGEM_PREPARACAO_MANUAL
 import pt.upcacare.app.repositories.AtualizarTomasWorker
 import pt.upcacare.app.repositories.ExameRepository
 import pt.upcacare.app.repositories.LembretesExames
@@ -20,6 +22,7 @@ import pt.upcacare.app.ui.cronic.DoencaCronica
 import pt.upcacare.app.ui.cronic.DoencasCronicasRepository
 import pt.upcacare.app.ui.cronic.nomesDoencasCronicas
 import pt.upcacare.app.ui.cronic.normalizarIdsDoencas
+import pt.upcacare.app.ui.exames.encontrarExameCatalogo
 import pt.upcacare.app.ui.medicamentos.DIAS_SEMANA_AGENDA
 import pt.upcacare.app.ui.medicamentos.ModoAgenda
 import pt.upcacare.app.ui.medicamentos.adicionarDias
@@ -515,12 +518,21 @@ class AssistenteAcoesExecutor @Inject constructor(
     ): ResultadoAcaoAssistente {
         val dataHora = combinarDataHoraExame(acao.data, acao.hora)
             ?: return ResultadoAcaoAssistente(false, "Data ou hora do exame inválida.")
-        val avisos = listOf(1440L)
+        val catalogo = encontrarExameCatalogo(acao.nome)
+        val prepInformada = acao.preparacao.trim()
+        val preparacaoFinal = prepInformada.ifEmpty { catalogo?.preparacao.orEmpty() }
+        val origemPrep = when {
+            prepInformada.isNotEmpty() -> ORIGEM_PREPARACAO_MANUAL
+            catalogo != null -> ORIGEM_PREPARACAO_CATALOGO
+            else -> null
+        }
+        val avisos = catalogo?.lembretesSugeridosMinutos ?: listOf(1440L)
         val exame = Exame(
             nome = acao.nome,
             dataHora = Timestamp(dataHora),
             local = acao.local,
-            preparacao = acao.preparacao,
+            preparacao = preparacaoFinal,
+            origemPreparacao = origemPrep,
             lembrete = true,
             lembretesMinutos = avisos
         )
@@ -528,7 +540,8 @@ class AssistenteAcoesExecutor @Inject constructor(
         return when (resultado) {
             is ResultWrapper.Success -> {
                 resultado.data?.let { id -> LembretesExames.agendar(context, id, dataHora.time, avisos) }
-                ResultadoAcaoAssistente(true, "Exame agendado: ${acao.nome} (${acao.data} às ${acao.hora})")
+                val sufixoPrep = if (origemPrep == ORIGEM_PREPARACAO_CATALOGO) " · preparação habitual preenchida" else ""
+                ResultadoAcaoAssistente(true, "Exame agendado: ${acao.nome} (${acao.data} às ${acao.hora})$sufixoPrep")
             }
             is ResultWrapper.Error -> ResultadoAcaoAssistente(
                 false,

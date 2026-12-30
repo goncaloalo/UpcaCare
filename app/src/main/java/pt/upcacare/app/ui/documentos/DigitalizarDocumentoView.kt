@@ -847,11 +847,24 @@ private fun ExameExtraidoCard(
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
+                val rotuloPrep = when (exame.origemPreparacao) {
+                    pt.upcacare.app.models.ORIGEM_PREPARACAO_DOCUMENTO -> "Preparação (da convocatória · editável)"
+                    pt.upcacare.app.models.ORIGEM_PREPARACAO_CATALOGO -> "Preparação habitual (editável)"
+                    else -> "Preparação (opcional)"
+                }
                 OutlinedTextField(
                     value = exame.preparacao,
-                    onValueChange = { novo -> onUpdate { it.copy(preparacao = novo.take(2000)) } },
+                    onValueChange = { novo ->
+                        val lim = novo.take(2000)
+                        onUpdate {
+                            it.copy(
+                                preparacao = lim,
+                                origemPreparacao = if (lim.isBlank()) null else pt.upcacare.app.models.ORIGEM_PREPARACAO_MANUAL
+                            )
+                        }
+                    },
                     enabled = editavel,
-                    label = { Text("Preparação (opcional)") },
+                    label = { Text(rotuloPrep) },
                     minLines = 2,
                     shape = UpcaControlShape,
                     colors = fieldColors,

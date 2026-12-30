@@ -1,23 +1,19 @@
 package pt.upcacare.app.ui.exames
 
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.unit.Velocity
-import pt.upcacare.app.ui.theme.UpcaBorder
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -36,7 +33,11 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
@@ -55,20 +56,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import pt.upcacare.app.models.Exame
 import pt.upcacare.app.models.OPCOES_LEMBRETE_EXAME
+import pt.upcacare.app.models.ORIGEM_PREPARACAO_CATALOGO
+import pt.upcacare.app.models.ORIGEM_PREPARACAO_DOCUMENTO
+import pt.upcacare.app.models.ORIGEM_PREPARACAO_IA
+import pt.upcacare.app.models.ORIGEM_PREPARACAO_MANUAL
 import pt.upcacare.app.models.minutosDosAvisos
 import pt.upcacare.app.models.rotuloAntecedencia
 import pt.upcacare.app.ui.components.SpeakerIcon
@@ -86,9 +98,14 @@ import pt.upcacare.app.ui.components.upcaTextFieldColors
 import pt.upcacare.app.ui.theme.UpcaBackground
 import pt.upcacare.app.ui.theme.UpcaBlue
 import pt.upcacare.app.ui.theme.UpcaBlueSoft
+import pt.upcacare.app.ui.theme.UpcaBorder
 import pt.upcacare.app.ui.theme.UpcaError
+import pt.upcacare.app.ui.theme.UpcaFieldBackground
 import pt.upcacare.app.ui.theme.UpcaMuted
+import pt.upcacare.app.ui.theme.UpcaSuccess
+import pt.upcacare.app.ui.theme.UpcaSuccessSoft
 import pt.upcacare.app.ui.theme.UpcaSurface
+import pt.upcacare.app.ui.theme.UpcaTabsBackground
 import pt.upcacare.app.ui.theme.UpcaTeal
 import pt.upcacare.app.ui.theme.UpcaTealSoft
 import pt.upcacare.app.ui.theme.UpcaTitle
@@ -196,7 +213,10 @@ fun ExamesView(
                         formato = formato,
                         vozHelper = vozHelper,
                         aSimplificar = uiState.simplificandoId == exame.id,
+                        aSugerir = uiState.sugerindoCartaoId == exame.id,
                         onSimplificar = { viewModel.simplificarPreparacao(exame) },
+                        onSugerirPreparacao = { viewModel.sugerirPreparacaoCartao(exame) },
+                        onAlternarPasso = { indice -> viewModel.alternarPassoPreparacao(exame, indice) },
                         onEditar = {
                             viewModel.iniciarEdicao(exame)
                             showForm = true
@@ -237,6 +257,11 @@ fun ExamesView(
         ExameFormDialog(
             uiState = uiState,
             viewModel = viewModel,
+            onDigitalizar = {
+                viewModel.limparFormulario()
+                showForm = false
+                onDigitalizar()
+            },
             onClose = { showForm = false }
         )
     }
@@ -269,12 +294,36 @@ fun ExamesView(
 }
 
 @Composable
+private fun BadgeOrigemPreparacao(
+    origem: String?,
+    modoFormulario: Boolean = false
+) {
+    val sufixo = if (modoFormulario) " · editável" else ""
+    val dados: Triple<String, Color, Color> = when (origem) {
+        ORIGEM_PREPARACAO_DOCUMENTO -> Triple("Da convocatória$sufixo", UpcaSuccess, UpcaSuccessSoft)
+        ORIGEM_PREPARACAO_CATALOGO -> Triple("Preparação habitual$sufixo", UpcaTeal, UpcaTealSoft)
+        ORIGEM_PREPARACAO_IA -> Triple("Sugestão IA$sufixo", UpcaBlue, UpcaBlueSoft)
+        ORIGEM_PREPARACAO_MANUAL -> Triple("Personalizada", UpcaMuted, UpcaTabsBackground)
+        else -> return
+    }
+    UpcaStatusBadge(
+        text = dados.first,
+        textColor = dados.second,
+        containerColor = dados.third
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun ExameCard(
     exame: Exame,
     formato: SimpleDateFormat,
     vozHelper: VozHelper,
     aSimplificar: Boolean,
+    aSugerir: Boolean,
     onSimplificar: () -> Unit,
+    onSugerirPreparacao: () -> Unit,
+    onAlternarPasso: (Int) -> Unit,
     onEditar: () -> Unit,
     onRemover: () -> Unit
 ) {
@@ -283,7 +332,7 @@ private fun ExameCard(
     UpcaCard(Modifier.fillMaxWidth()) {
         Column(
             Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -304,23 +353,137 @@ private fun ExameCard(
                     )
                 }
             }
-            if (!exame.local.isNullOrBlank()) {
-                Text("Local: ${exame.local}", style = MaterialTheme.typography.bodyMedium)
-            }
+
+            // Preparação em destaque em primeiro lugar
             if (!exame.preparacao.isNullOrBlank()) {
                 val simplificada = exame.preparacaoSimplificada?.takeIf { it.isNotBlank() }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
+                val aMostrarSimplificada = simplificada != null && !mostrarOriginal
+                val textoPreparacao = if (aMostrarSimplificada) simplificada else exame.preparacao.orEmpty()
+                val passos = remember(textoPreparacao) { extrairPassosPreparacao(textoPreparacao) }
+                val concluidos = exame.passosPreparacaoConcluidos.toSet()
+                val jaFormatadaAutomatica =
+                    exame.origemPreparacao == ORIGEM_PREPARACAO_CATALOGO ||
+                        exame.origemPreparacao == ORIGEM_PREPARACAO_IA
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            if (simplificada != null && !mostrarOriginal) "Preparação simplificada" else "Preparação",
-                            style = MaterialTheme.typography.labelLarge
+                            if (aMostrarSimplificada) "Preparação simplificada" else "Preparação",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = UpcaTitle,
+                            modifier = Modifier.align(Alignment.CenterVertically)
                         )
+                        BadgeOrigemPreparacao(exame.origemPreparacao)
+                        if (passos.size >= 2) {
+                            val totalConcluidos = passos.indices.count { it in concluidos }
+                            Text(
+                                "$totalConcluidos/${passos.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (totalConcluidos == passos.size) UpcaSuccess else UpcaMuted,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                        }
+                    }
+
+                    val corFundoCaixa = if (aMostrarSimplificada || exame.origemPreparacao == ORIGEM_PREPARACAO_IA) {
+                        UpcaBlueSoft
+                    } else {
+                        UpcaFieldBackground
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(corFundoCaixa)
+                            .border(1.dp, UpcaBorder.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (passos.isNotEmpty()) {
+                            passos.forEachIndexed { indice, passo ->
+                                val concluido = indice in concluidos
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(role = Role.Checkbox) { onAlternarPasso(indice) }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Checkbox(
+                                        checked = concluido,
+                                        onCheckedChange = { onAlternarPasso(indice) },
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                    Text(
+                                        passo,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (concluido) UpcaMuted else UpcaTitle,
+                                        textDecoration = if (concluido) TextDecoration.LineThrough else TextDecoration.None,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(top = 6.dp, start = 4.dp, end = 4.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(textoPreparacao, style = MaterialTheme.typography.bodySmall, color = UpcaTitle)
+                        }
+
+                        if (aMostrarSimplificada) {
+                            Text(
+                                "Resumo automático para facilitar a leitura. Confirme sempre com a clínica ou médico.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = UpcaMuted,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        } else if (jaFormatadaAutomatica) {
+                            Text(
+                                "Orientações habituais — confirme sempre com a clínica ou médico e ajuste se necessário.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = UpcaMuted,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (vozHelper.disponivel) {
+                            val vozId = "exame_${exame.id ?: exame.hashCode()}"
+                            val aOuvir = vozHelper.aFalarId == vozId
+                            TextButton(
+                                onClick = { vozHelper.alternar(vozId, textoPreparacao) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (aOuvir) StopAudioIcon else SpeakerIcon,
+                                    contentDescription = if (aOuvir) "Parar leitura da preparação" else "Ouvir preparação",
+                                    tint = UpcaBlue,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (aOuvir) "Parar" else "Ouvir",
+                                    color = UpcaBlue,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                         if (simplificada != null) {
-                            TextButton(onClick = { mostrarOriginal = !mostrarOriginal }) {
+                            TextButton(
+                                onClick = { mostrarOriginal = !mostrarOriginal },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
                                 Text(
                                     if (mostrarOriginal) "Ver simplificada" else "Ver original",
                                     color = UpcaBlue,
@@ -328,8 +491,12 @@ private fun ExameCard(
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
-                        } else {
-                            TextButton(enabled = !aSimplificar, onClick = onSimplificar) {
+                        } else if (!jaFormatadaAutomatica && textoPreparacao.length >= 10) {
+                            TextButton(
+                                enabled = !aSimplificar,
+                                onClick = onSimplificar,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
                                 if (aSimplificar) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(14.dp),
@@ -347,46 +514,38 @@ private fun ExameCard(
                             }
                         }
                     }
-                    if (simplificada != null && !mostrarOriginal) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(UpcaBlueSoft)
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(simplificada, style = MaterialTheme.typography.bodySmall, color = UpcaTitle)
-                            Text(
-                                "Resumo automático para facilitar a leitura. Confirme sempre com a clínica ou médico.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = UpcaMuted
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(UpcaFieldBackground)
+                        .border(1.dp, UpcaBorder.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Sem preparação registada",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = UpcaMuted,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        enabled = !aSugerir && !exame.nome.isNullOrBlank(),
+                        onClick = onSugerirPreparacao,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        if (aSugerir) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = UpcaBlue
                             )
-                        }
-                    } else {
-                        Text(exame.preparacao.orEmpty(), style = MaterialTheme.typography.bodySmall, color = UpcaMuted)
-                    }
-                    if (vozHelper.disponivel) {
-                        val vozId = "exame_${exame.id ?: exame.hashCode()}"
-                        val textoPreparacao = if (simplificada != null && !mostrarOriginal) {
-                            simplificada
                         } else {
-                            exame.preparacao.orEmpty()
-                        }
-                        val aOuvir = vozHelper.aFalarId == vozId
-                        TextButton(
-                            onClick = { vozHelper.alternar(vozId, textoPreparacao) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (aOuvir) StopAudioIcon else SpeakerIcon,
-                                contentDescription = if (aOuvir) "Parar leitura da preparação" else "Ouvir preparação",
-                                tint = UpcaBlue,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
                             Text(
-                                if (aOuvir) "Parar" else "Ouvir",
+                                "Sugerir preparação",
                                 color = UpcaBlue,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold
@@ -395,6 +554,11 @@ private fun ExameCard(
                     }
                 }
             }
+
+            if (!exame.local.isNullOrBlank()) {
+                Text("Local: ${exame.local}", style = MaterialTheme.typography.bodyMedium, color = UpcaTitle)
+            }
+
             val avisos = minutosDosAvisos(exame)
             if (avisos.isNotEmpty()) {
                 UpcaStatusBadge(
@@ -424,11 +588,12 @@ private val prenderScroll = object : NestedScrollConnection {
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = available
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ExameFormDialog(
     uiState: ExamesViewState,
     viewModel: ExamesViewModel,
+    onDigitalizar: () -> Unit,
     onClose: () -> Unit
 ) {
     var showDatePicker by remember { mutableStateOf(false) }
@@ -459,36 +624,207 @@ private fun ExameFormDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // 1. Nome do exame + sugestões automáticas ao escrever (tal como nos medicamentos)
                 OutlinedTextField(
                     value = uiState.nome,
                     label = { Text("Nome do exame") },
+                    placeholder = { Text("Ex.: Análises, Ecografia, TAC…") },
                     onValueChange = { viewModel.updateNome(it) },
+                    trailingIcon = {
+                        if (uiState.nome.isNotEmpty()) {
+                            IconButton(onClick = { viewModel.updateNome("") }) {
+                                Icon(Icons.Default.Close, contentDescription = "Limpar nome")
+                            }
+                        }
+                    },
                     singleLine = true,
                     shape = UpcaControlShape,
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
-                UpcaSecondaryButton(
-                    onClick = { showDatePicker = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+
+                if (uiState.sugestoesAbertas && uiState.sugestoesCatalogo.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            if (uiState.nome.isBlank()) "Exames mais comuns" else "Sugestões de exames",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = UpcaMuted
+                        )
+                        UpcaCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = UpcaFieldBackground
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 200.dp)
+                                    .nestedScroll(prenderScroll)
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                uiState.sugestoesCatalogo.forEachIndexed { index, sugestao ->
+                                    if (index > 0) HorizontalDivider(color = UpcaBorder)
+                                    ListItem(
+                                        headlineContent = {
+                                            Text(
+                                                sugestao.nome,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = UpcaTitle,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        },
+                                        supportingContent = {
+                                            Text(
+                                                sugestao.resumoCurto,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = UpcaMuted
+                                            )
+                                        },
+                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                        modifier = Modifier.clickable(role = Role.Button) {
+                                            viewModel.selecionarExameCatalogo(sugestao)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else if (uiState.sugestoesAbertas && uiState.nome.trim().length >= 3) {
                     Text(
-                        uiState.dataMillis?.let { formatoData.format(it) }
-                            ?: "Escolher data"
+                        "Exame fora da lista habitual. Toque em «Sugerir (IA)» abaixo para preencher a preparação.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = UpcaMuted
                     )
                 }
-                UpcaSecondaryButton(
-                    onClick = { showTimePicker = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val hora = uiState.hora
-                    val minuto = uiState.minuto
-                    Text(
-                        if (hora != null && minuto != null)
-                            String.format(Locale.getDefault(), "%02d:%02d", hora, minuto)
-                        else "Escolher hora"
+
+                // 2. Preparação em destaque logo a seguir ao nome (preenchida automaticamente e editável)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            "Preparação",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = UpcaTitle,
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        )
+                        BadgeOrigemPreparacao(uiState.origemPreparacao, modoFormulario = true)
+                    }
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        TextButton(
+                            enabled = uiState.nome.trim().length >= 3 && !uiState.aSugerirPreparacao,
+                            onClick = { viewModel.sugerirPreparacaoIa() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            if (uiState.aSugerirPreparacao) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = UpcaBlue
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("A sugerir…", color = UpcaBlue, style = MaterialTheme.typography.labelMedium)
+                            } else {
+                                Text(
+                                    "Sugerir (IA)",
+                                    color = UpcaBlue,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        if (uiState.exameCatalogoCorrespondente != null && uiState.preparacaoEditadaManualmente) {
+                            TextButton(
+                                onClick = { viewModel.aplicarPreparacaoCatalogo() },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    "Repor habitual",
+                                    color = UpcaTeal,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        TextButton(
+                            onClick = onDigitalizar,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Icon(ScanDocIcon, contentDescription = null, tint = UpcaBlue, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                "Ler convocatória",
+                                color = UpcaBlue,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = uiState.preparacao,
+                        label = { Text("Instruções de preparação (editável)") },
+                        placeholder = { Text("Escolha o exame acima ou toque em Sugerir (IA). Pode editar livremente.") },
+                        onValueChange = { viewModel.updatePreparacao(it) },
+                        minLines = 4,
+                        maxLines = 8,
+                        shape = UpcaControlShape,
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
                     )
+
+                    if (uiState.origemPreparacao == ORIGEM_PREPARACAO_CATALOGO ||
+                        uiState.origemPreparacao == ORIGEM_PREPARACAO_IA
+                    ) {
+                        Text(
+                            "Orientações habituais — ajuste se a clínica tiver indicado algo diferente.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = UpcaMuted
+                        )
+                    }
+
+                    uiState.erroSugestaoPreparacao?.let { erroSug ->
+                        Text(erroSug, color = UpcaError, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
+
+                // 3. Data e Hora
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    UpcaSecondaryButton(
+                        onClick = { showDatePicker = true },
+                        modifier = Modifier.weight(1.2f)
+                    ) {
+                        Text(
+                            uiState.dataMillis?.let { formatoData.format(it) }
+                                ?: "Escolher data"
+                        )
+                    }
+                    UpcaSecondaryButton(
+                        onClick = { showTimePicker = true },
+                        modifier = Modifier.weight(0.8f)
+                    ) {
+                        val hora = uiState.hora
+                        val minuto = uiState.minuto
+                        Text(
+                            if (hora != null && minuto != null)
+                                String.format(Locale.getDefault(), "%02d:%02d", hora, minuto)
+                            else "Hora"
+                        )
+                    }
+                }
+
+                // 4. Local
                 OutlinedTextField(
                     value = uiState.local,
                     label = { Text("Local (opcional)") },
@@ -498,15 +834,8 @@ private fun ExameFormDialog(
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = uiState.preparacao,
-                    label = { Text("Preparação (ex.: jejum de 8 horas)") },
-                    onValueChange = { viewModel.updatePreparacao(it) },
-                    minLines = 3,
-                    shape = UpcaControlShape,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
+
+                // 5. Avisos antes do exame
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -521,6 +850,16 @@ private fun ExameFormDialog(
                 }
                 if (uiState.lembrete) {
                     Text("Avisar-me antes do exame:", style = MaterialTheme.typography.labelLarge)
+                    if (uiState.origemPreparacao == ORIGEM_PREPARACAO_CATALOGO &&
+                        !uiState.avisosEditadosManualmente &&
+                        uiState.lembretesMinutos.any { it == 480L || it == 720L || it == 2880L }
+                    ) {
+                        Text(
+                            "Avisos pré-selecionados para ajudar no início da preparação — pode alterar.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = UpcaMuted
+                        )
+                    }
                     // Caixa com scroll próprio: o resto do formulário não se mexe
                     Column(
                         Modifier
