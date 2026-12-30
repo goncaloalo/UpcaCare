@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.WriteBatch
@@ -174,42 +175,64 @@ class MedicoesRepository @Inject constructor(
     private val auth: FirebaseAuth,
     private val db: FirebaseFirestore
 ) {
-    private fun utilizador() =
-        db.collection("users").document(checkNotNull(auth.currentUser?.uid) { "Sessão não iniciada" })
+    private fun utilizador(): DocumentReference? {
+        val uid = auth.currentUser?.uid ?: return null
+        return db.collection("users").document(uid)
+    }
 
     fun observarDoencas(): Flow<List<String>> = callbackFlow {
-        val listener = utilizador().addSnapshotListener { doc, erro ->
-            if (erro != null) close(erro)
-            else trySend((doc?.get("doencasCronicas") as? List<*>).orEmpty().filterIsInstance<String>())
+        val userRef = utilizador()
+        if (userRef == null) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val listener = userRef.addSnapshotListener { doc, _ ->
+            if (doc != null && doc.exists()) {
+                trySend((doc.get("doencasCronicas") as? List<*>).orEmpty().filterIsInstance<String>())
+            } else {
+                trySend(emptyList())
+            }
         }
         awaitClose { listener.remove() }
     }
 
     fun observarMedicoes(): Flow<List<Medicao>> = callbackFlow {
-        val listener = utilizador().collection("medicoes").addSnapshotListener { snapshot, erro ->
-            if (erro != null) close(erro)
-            else trySend(
-                snapshot?.toObjects(Medicao::class.java).orEmpty()
-                    .sortedByDescending { it.dataHora?.seconds ?: 0L }
-            )
+        val userRef = utilizador()
+        if (userRef == null) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val listener = userRef.collection("medicoes").addSnapshotListener { snapshot, _ ->
+            if (snapshot != null) {
+                trySend(
+                    snapshot.toObjects(Medicao::class.java)
+                        .sortedByDescending { it.dataHora?.seconds ?: 0L }
+                )
+            } else {
+                trySend(emptyList())
+            }
         }
         awaitClose { listener.remove() }
     }
 
     suspend fun guardarDoencas(doencas: List<String>): Boolean {
-        val user = utilizador()
-        return gravar("editar doenças crónicas", "users", user.id) {
-            update(user, "doencasCronicas", doencas)
+        val userRef = utilizador() ?: return false
+        return gravar("editar doenças crónicas", "users", userRef.id) {
+            update(userRef, "doencasCronicas", doencas)
         }
     }
 
     suspend fun adicionar(medicao: Medicao): Boolean {
-        val ref = utilizador().collection("medicoes").document()
+        val userRef = utilizador() ?: return false
+        val ref = userRef.collection("medicoes").document()
         return gravar("criar medição", "medicoes", ref.id) { set(ref, medicao) }
     }
 
     suspend fun remover(id: String): Boolean {
-        val ref = utilizador().collection("medicoes").document(id)
+        val userRef = utilizador() ?: return false
+        val ref = userRef.collection("medicoes").document(id)
         return gravar("remover medição", "medicoes", id) { delete(ref) }
     }
 
@@ -221,10 +244,11 @@ class MedicoesRepository @Inject constructor(
         idEntidade: String,
         operacao: WriteBatch.() -> Unit
     ): Boolean {
+        val userRef = utilizador() ?: return false
         val lote = db.batch()
         lote.operacao()
         lote.set(
-            utilizador().collection("auditoria").document(),
+            userRef.collection("auditoria").document(),
             mapOf(
                 "dataHora" to FieldValue.serverTimestamp(),
                 "acao" to acao,
@@ -232,9 +256,13 @@ class MedicoesRepository @Inject constructor(
                 "idEntidade" to idEntidade
             )
         )
-        return withTimeoutOrNull(4000.milliseconds) {
-            lote.commit().await()
-            true
-        } == true
+        return try {
+            withTimeoutOrNull(4000.milliseconds) {
+                lote.commit().await()
+                true
+            } == true
+        } catch (_: Exception) {
+            false
+        }
     }
 }
